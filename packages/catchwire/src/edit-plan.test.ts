@@ -1,7 +1,8 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { addMutant, addRepo, checked } from "../test/example-repo.ts";
+import * as FileSystem from "effect/FileSystem";
+import { addMutant, addRepo, catchwire, checked, exampleRepo } from "../test/example-repo.ts";
 
 const withCatalog = (catalog: string) => checked({ ...addRepo, "mutants/add.toml": catalog });
 
@@ -122,6 +123,66 @@ describe("catchwire check: edits", () => {
         ).toStrictEqual(
           problem(
             'mutants/add.toml: "add returns the sum": replace equals find "a + b" in src/add.ts',
+          ),
+        );
+      }),
+    );
+
+    it.effect("treats ./src/add.ts and src/add.ts as one file when it orders edits", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* withCatalog(`${addMutant}
+  [[mutant.also]]
+  file = "./src/add.ts"
+  find = "a + b"
+  replace = "b + a"
+`),
+        ).toStrictEqual(
+          problem(
+            `mutants/add.toml: "add returns the sum": find "a + b" matches 1 time in src/add.ts (0 times after the mutant's earlier edits)`,
+          ),
+        );
+      }),
+    );
+
+    it.effect("fails an edit whose file is not UTF-8 text", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "src/add.ts": new Uint8Array([0xff]),
+            "mutants/add.toml": addMutant.replace('find = "a + b"', 'find = "\\uFFFD"'),
+          }),
+        ).toStrictEqual(
+          problem('mutants/add.toml: "add returns the sum": src/add.ts is not UTF-8 text'),
+        );
+      }),
+    );
+
+    it.effect("fails an edit whose file it cannot read", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* exampleRepo(addRepo);
+        yield* fs.chmod(`${root}/src/add.ts`, 0o000);
+        expect(yield* catchwire(root, "check")).toStrictEqual(
+          problem(
+            'mutants/add.toml: "add returns the sum": src/add.ts cannot be read: permission denied',
+          ),
+        );
+      }),
+    );
+
+    it.effect("quotes a path with a newline so each problem stays on one line", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "src/a\nb.ts": "export const one = 1;\n",
+            "mutants/add.toml": addMutant.replace('file = "src/add.ts"', 'file = "src/a\\nb.ts"'),
+          }),
+        ).toStrictEqual(
+          problem(
+            'mutants/add.toml: "add returns the sum": find "a + b" matches 0 times in "src/a\\nb.ts"',
           ),
         );
       }),

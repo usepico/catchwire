@@ -9,7 +9,8 @@ import { issueMessages } from "./schema-issues.ts";
 const CatalogTable = Schema.Struct({ mutant: Schema.Array(Schema.Unknown) });
 
 const options = { onExcessProperty: "error", errors: "all" } as const;
-const decodeTable = Schema.decodeUnknownResult(CatalogTable, options);
+const checkTable = Schema.decodeUnknownResult(CatalogTable, options);
+const decodeTable = Schema.decodeUnknownResult(CatalogTable, { errors: "all" });
 const decodeMutant = Schema.decodeUnknownResult(CatalogMutant, options);
 
 export interface Catalog {
@@ -34,17 +35,14 @@ export const parseCatalog = (path: string, text: string): Catalog => {
       problems: [{ file: path, message: `not valid TOML: ${parsed.failure.message}` }],
       entries: [],
     };
+  const checked = checkTable(parsed.success);
   const table = decodeTable(parsed.success);
-  if (Result.isFailure(table))
-    return {
-      path,
-      problems: issueMessages(table.failure.issue).map((message) => ({ file: path, message })),
-      entries: [],
-    };
   return {
     path,
-    problems: [],
-    entries: table.success.mutant.map((raw, index) =>
+    problems: Result.isFailure(checked)
+      ? issueMessages(checked.failure.issue).map((message) => ({ file: path, message }))
+      : [],
+    entries: (Result.isSuccess(table) ? table.success.mutant : []).map((raw, index) =>
       Result.mapBoth(decodeMutant(raw), {
         onSuccess: fromCatalog,
         onFailure: (error) =>

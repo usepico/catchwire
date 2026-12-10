@@ -5,7 +5,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
-export type Tree = Readonly<Record<string, string>>;
+export type Tree = Readonly<Record<string, string | Uint8Array>>;
 
 export const config = `catalogs = ["mutants/*.toml"]
 
@@ -34,9 +34,11 @@ export const exampleRepo = (tree: Tree) =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-example-" });
-    for (const [file, text] of Object.entries(tree)) {
+    for (const [file, content] of Object.entries(tree)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
-      yield* fs.writeFileString(path.join(root, file), text);
+      yield* typeof content === "string"
+        ? fs.writeFileString(path.join(root, file), content)
+        : fs.writeFile(path.join(root, file), content);
     }
     return root;
   });

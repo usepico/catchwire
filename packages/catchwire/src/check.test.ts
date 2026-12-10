@@ -67,6 +67,26 @@ catcher = { test = "src/add.test.ts", title = "adds" }
       }),
     );
 
+    it.effect("checks only the files a catalog glob matches, not directories", () =>
+      Effect.gen(function* () {
+        const result = yield* checked({
+          ...addRepo,
+          "catchwire.toml": config.replace(
+            'catalogs = ["mutants/*.toml"]',
+            'catalogs = ["mutants/*.toml", "other/*.toml"]',
+          ),
+          "mutants/directory.toml/keep": "",
+          "other/directory.toml/keep": "",
+        });
+        expect(result).toStrictEqual({
+          code: 1,
+          stdout:
+            'catchwire.toml: catalog glob "other/*.toml" matches no file\n1 problem in catchwire.toml\n',
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("exits 2 and names catchwire.toml when the current directory has none", () =>
       Effect.gen(function* () {
         const result = yield* checked(withoutConfig);
@@ -94,6 +114,24 @@ catcher = { test = "src/add.test.ts", title = "adds" }
           code: 2,
           stdout: "",
           stderr: 'catchwire.toml: unknown key "harness.vitest.test"\n',
+        });
+      }),
+    );
+
+    it.effect("exits 2 when a catalog glob leaves the repo root", () =>
+      Effect.gen(function* () {
+        const result = yield* checked({
+          ...addRepo,
+          "catchwire.toml": config.replace(
+            'catalogs = ["mutants/*.toml"]',
+            'catalogs = ["mutants/*.toml", "../*.toml"]',
+          ),
+        });
+        expect(result).toStrictEqual({
+          code: 2,
+          stdout: "",
+          stderr:
+            'catchwire.toml: "catalogs[1]": "../*.toml" has a ".." segment; write it relative to the repo root\n',
         });
       }),
     );

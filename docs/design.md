@@ -40,6 +40,13 @@ diagnostics are errors everywhere, `scripts/` included.
 Each repo has one `catchwire.toml` at its root. catchwire reads it from the current directory, and
 every path in it and in the catalogs is relative to that directory.
 
+A path in a catalog (`file`, `also.file`, `catcher.test`) must stay inside the repo: an absolute
+path, or one whose `..` segments climb above the root, is a problem. catchwire reads the rest in
+normal form, so `./src/add.ts` and `src/../src/add.ts` name the same file as `src/add.ts`. `RepoPath`
+in [`packages/catchwire/src/repo-path.ts`](../packages/catchwire/src/repo-path.ts) holds the rule.
+Later commands copy the repo once per worker, and a path outside the root would not exist in the
+copy. A glob in `catchwire.toml` may not be absolute or contain a `..` segment at all (`RepoGlob`).
+
 ```toml
 catalogs = ["mutants/*.toml"] # globs that find the catalogs
 
@@ -55,7 +62,8 @@ typo fails instead of being ignored. `check` validates `command` only as such a 
 spawn it.
 
 Globs follow `effect/Glob`: `*` stays within one path segment, `**` matches any number of
-segments, `{a,b}` picks alternatives, and wildcards skip names that start with `.`.
+segments, `{a,b}` picks alternatives, and wildcards skip names that start with `.`. A catalog glob
+counts only the files it matches; a directory whose name matches is skipped.
 
 ## Catalogs
 
@@ -92,7 +100,8 @@ A mutant's edits apply in order: the first edit from `file`, `find` and `replace
 edit. `editProblems` in [`packages/catchwire/src/edit-plan.ts`](../packages/catchwire/src/edit-plan.ts)
 holds the rules, ported from pico's `plan` in `scripts/mutate-runner.ts`:
 
-- The file must exist and be a file.
+- The file must exist, be a file catchwire can read, and hold UTF-8 text. catchwire decodes it
+  strictly, so a find cannot match bytes that a lenient decoder would have replaced.
 - The find must match exactly once in the file as committed, and exactly once in the text the
   mutant's earlier edits left. An `also` edit on the same file applies to the already-mutated
   text, but it cannot target text that only an earlier edit wrote.
@@ -121,7 +130,9 @@ data model in executable form; later commands read the same formats. The command
 are pure functions over a snapshot of the files the mutants name.
 
 It reports every problem in one run, one per line, starting with the file and the mutant id, then
-a summary line:
+a summary line. A problem in a catalog's top-level keys does not hide the problems of its mutants.
+A path that holds a control character, a `"` or a `\` prints as a JSON string, as git quotes such
+paths, so each problem stays on one line.
 
 ```text
 $ catchwire check
@@ -133,11 +144,11 @@ $ echo $?
 1
 ```
 
-| Exit code | Meaning                                                                                                                                       |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every catalog checks out: `1 mutant in 1 catalog checks out`                                                                                  |
-| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog glob that matches no file                        |
-| 2         | no catalog was checked: `catchwire.toml` is missing, is not valid TOML, or fails its schema; also a usage error or a failure inside catchwire |
+| Exit code | Meaning                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0         | every catalog checks out: `1 mutant in 1 catalog checks out`                                                                                                                         |
+| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog glob that matches no file                                                               |
+| 2         | no catalog was checked: `catchwire.toml` is missing, is not valid TOML, or fails its schema (a glob that leaves the repo included); also a usage error or a failure inside catchwire |
 
 The split follows ESLint and Ruff, which both exit 1 for findings and 2 for a configuration problem
 or an internal error. Messages carry no line numbers yet, because `effect/encoding/Toml` returns
@@ -149,7 +160,9 @@ Problems found:
 - two mutants with the same id, in one catalog or across catalogs;
 - an edit that breaks a rule in [Edits](#edits);
 - a catcher whose test file does not exist, or whose harness cannot be chosen per
-  [Harness choice](#harness-choice).
+  [Harness choice](#harness-choice). `check` only looks up the test file; it does not read it;
+- a catalog catchwire cannot read, or that is not UTF-8 text;
+- a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
 
 ## Harness protocol (sketch, PR 2)
 

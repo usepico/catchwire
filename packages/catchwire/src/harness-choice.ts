@@ -1,7 +1,7 @@
 import * as Glob from "effect/Glob";
 import type { Catcher } from "./mutant.ts";
 import { configFile, type RepoConfig } from "./repo-config.ts";
-import { quoted } from "./problem.ts";
+import { quoted, shownPath } from "./problem.ts";
 
 export interface Harnesses {
   readonly names: ReadonlyArray<string>;
@@ -38,7 +38,7 @@ export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): Readonl
   if (matched.length === 1) return [];
   return [
     matched.length === 0
-      ? `the catcher's test ${catcher.test} matches no harness's tests globs in ${configFile}`
-      : `the catcher's test ${catcher.test} matches the tests globs of harnesses ${listed(matched)}; pick one with harness = "..." in the catcher`,
+      ? `the catcher's test ${shownPath(catcher.test)} matches no harness's tests globs in ${configFile}`
+      : `the catcher's test ${shownPath(catcher.test)} matches the tests globs of harnesses ${listed(matched)}; pick one with harness = "..." in the catcher`,
   ];
 };

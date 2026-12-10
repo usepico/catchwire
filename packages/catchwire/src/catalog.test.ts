@@ -1,7 +1,8 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { addMutant, addRepo, checked } from "../test/example-repo.ts";
+import * as FileSystem from "effect/FileSystem";
+import { addMutant, addRepo, catchwire, checked, exampleRepo } from "../test/example-repo.ts";
 
 describe("catchwire check: catalogs", () => {
   it.layer(BunServices.layer)((it) => {
@@ -96,6 +97,42 @@ describe("catchwire check: catalogs", () => {
         expect(result.stdout).toMatch(
           /^mutants\/broken\.toml: not valid TOML: .+\n1 problem in 1 catalog\n$/u,
         );
+      }),
+    );
+
+    it.effect("checks a catalog's mutants when the catalog has an unknown top-level key", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "mutants/add.toml": `extra = true\n${addMutant.replace('find = "a + b"', 'find = "a * b"')}`,
+          }),
+        ).toStrictEqual({
+          code: 1,
+          stdout: [
+            'mutants/add.toml: unknown key "extra"',
+            'mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
+            "2 problems in 1 catalog",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("names a catalog it cannot read and checks the others", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* exampleRepo({
+          ...addRepo,
+          "mutants/sum.toml": addMutant.replace("add returns the sum", "sum adds"),
+        });
+        yield* fs.chmod(`${root}/mutants/sum.toml`, 0o000);
+        expect(yield* catchwire(root, "check")).toStrictEqual({
+          code: 1,
+          stdout: "mutants/sum.toml: cannot be read: permission denied\n1 problem in 1 catalog\n",
+          stderr: "",
+        });
       }),
     );
   });

@@ -3,11 +3,13 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { mutantsOf, parseCatalog } from "./catalog.ts";
+import { type Catalog, mutantsOf, parseCatalog } from "./catalog.ts";
 import { catalogProblems } from "./check.ts";
-import type { FileState } from "./files.ts";
+import { source, testFile } from "./files.ts";
 import { harnessesOf } from "./harness-choice.ts";
+import type { Mutant } from "./mutant.ts";
 import { type Problem, problemLine, quoted } from "./problem.ts";
+import type { RepoPath } from "./repo-path.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
 import { summaryLine } from "./summary.ts";
 
@@ -22,7 +24,9 @@ const catalogPaths = (patterns: ReadonlyArray<string>) =>
     const paths = new Set<string>();
     const problems: Problem[] = [];
     for (const pattern of patterns) {
-      const matched = yield* fs.glob(pattern);
+      const matched = yield* Effect.filter(yield* fs.glob(pattern), (path) =>
+        Effect.map(fs.stat(path), (info) => info.type === "File"),
+      );
       if (matched.length === 0)
         problems.push({
           file: configFile,
@@ -33,39 +37,41 @@ const catalogPaths = (patterns: ReadonlyArray<string>) =>
     return { paths: [...paths], problems };
   });
 
-const fileState = (path: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const info = yield* fs.stat(path).pipe(
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.undefined,
-      ),
-    );
-    if (info === undefined) return "missing";
-    if (info.type !== "File") return "not a file";
-    return { text: yield* fs.readFileString(path) };
+const catalog = (path: string) =>
+  Effect.map(source(path), (read): Catalog =>
+    "problem" in read
+      ? { path, problems: [{ file: path, message: read.problem }], entries: [] }
+      : parseCatalog(path, read.text),
+  );
+
+const statesOf = <A, R>(
+  paths: Iterable<RepoPath>,
+  state: (path: RepoPath) => Effect.Effect<A, never, R>,
+) =>
+  Effect.map(
+    Effect.forEach(paths, (path) => Effect.map(state(path), (a) => [path, a] as const), {
+      concurrency: 16,
+    }),
+    (entries) => new Map(entries),
+  );
+
+const filesOf = (mutants: ReadonlyArray<Mutant>) =>
+  Effect.all({
+    sources: statesOf(
+      new Set(mutants.flatMap(({ edits }) => edits.map(({ file }) => file))),
+      source,
+    ),
+    tests: statesOf(new Set(mutants.map(({ catcher }) => catcher.test)), testFile),
   });
 
 const check = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
   const config = yield* repoConfig;
   const found = yield* catalogPaths(config.catalogs);
-  const catalogs = yield* Effect.forEach(found.paths, (path) =>
-    Effect.map(fs.readFileString(path), (text) => parseCatalog(path, text)),
-  );
+  const catalogs = yield* Effect.forEach(found.paths, catalog);
   const mutants = catalogs.flatMap(mutantsOf);
-  const paths = new Set(
-    mutants.flatMap(({ edits, catcher }) => [...edits.map(({ file }) => file), catcher.test]),
-  );
-  const states = yield* Effect.forEach(
-    paths,
-    (path) => Effect.map(fileState(path), (state): [string, FileState] => [path, state]),
-    { concurrency: 16 },
-  );
   const problems = [
     ...found.problems,
-    ...catalogProblems(catalogs, harnessesOf(config), new Map(states)),
+    ...catalogProblems(catalogs, harnessesOf(config), yield* filesOf(mutants)),
   ];
   for (const problem of problems) yield* Console.log(problemLine(problem));
   yield* Console.log(summaryLine(problems, { mutants: mutants.length, catalogs: catalogs.length }));

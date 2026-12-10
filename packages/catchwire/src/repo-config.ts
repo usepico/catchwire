@@ -3,16 +3,19 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { RepoGlob } from "./repo-path.ts";
 import { issueMessages } from "./schema-issues.ts";
 
 export const configFile = "catchwire.toml";
 
 const strings = Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1));
 
-const Harness = Schema.Struct({ tests: strings, command: strings });
+const globs = Schema.Array(RepoGlob).check(Schema.isMinLength(1));
+
+const Harness = Schema.Struct({ tests: globs, command: strings });
 
 const RepoConfig = Schema.Struct({
-  catalogs: strings,
+  catalogs: globs,
   harness: Schema.Record(Schema.String, Harness),
 });
 

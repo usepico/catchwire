@@ -1,7 +1,15 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { addMutant, addRepo, checked, config } from "../test/example-repo.ts";
+import * as FileSystem from "effect/FileSystem";
+import {
+  addMutant,
+  addRepo,
+  catchwire,
+  checked,
+  config,
+  exampleRepo,
+} from "../test/example-repo.ts";
 
 const twoHarnesses = `${config}
 [harness.unit]
@@ -86,6 +94,19 @@ describe("catchwire check: catchers", () => {
           code: 1,
           stdout:
             'mutants/add.toml: "add returns the sum": the catcher names harness "nope", which catchwire.toml does not define (it defines "vitest")\n1 problem in 1 catalog\n',
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("accepts a catcher test that exists but cannot be read", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* exampleRepo(addRepo);
+        yield* fs.chmod(`${root}/src/add.test.ts`, 0o000);
+        expect(yield* catchwire(root, "check")).toStrictEqual({
+          code: 0,
+          stdout: "1 mutant in 1 catalog checks out\n",
           stderr: "",
         });
       }),

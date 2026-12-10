@@ -1,20 +1,21 @@
 import * as Schema from "effect/Schema";
+import { RepoPath } from "./repo-path.ts";
 
 const Edit = Schema.Struct({
-  file: Schema.optionalKey(Schema.NonEmptyString),
+  file: Schema.optionalKey(RepoPath),
   find: Schema.NonEmptyString,
   replace: Schema.String,
 });
 
 const Catcher = Schema.Struct({
-  test: Schema.NonEmptyString,
+  test: RepoPath,
   title: Schema.NonEmptyString,
   harness: Schema.optionalKey(Schema.NonEmptyString),
 });
 
 export const CatalogMutant = Schema.Struct({
   id: Schema.NonEmptyString,
-  file: Schema.NonEmptyString,
+  file: RepoPath,
   find: Schema.NonEmptyString,
   replace: Schema.String,
   also: Schema.optionalKey(Schema.Array(Edit)),
@@ -22,7 +23,7 @@ export const CatalogMutant = Schema.Struct({
 });
 
 export interface Edit {
-  readonly file: string;
+  readonly file: RepoPath;
   readonly find: string;
   readonly replace: string;
 }

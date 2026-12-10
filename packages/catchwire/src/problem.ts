@@ -6,5 +6,12 @@ export interface Problem {
 
 export const quoted = (text: string): string => JSON.stringify(text);
 
+export const shownPath = (path: string): string => {
+  const json = quoted(path);
+  return json.slice(1, -1) === path ? path : json;
+};
+
 export const problemLine = ({ file, mutant, message }: Problem): string =>
-  mutant === undefined ? `${file}: ${message}` : `${file}: ${quoted(mutant)}: ${message}`;
+  mutant === undefined
+    ? `${shownPath(file)}: ${message}`
+    : `${shownPath(file)}: ${quoted(mutant)}: ${message}`;
