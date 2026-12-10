@@ -5,6 +5,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { RepoGlob } from "./repo-path.ts";
 import { issueMessages } from "./schema-issues.ts";
+import { utf8Text } from "./utf8-text.ts";
 
 export const configFile = "catchwire.toml";
 
@@ -38,8 +39,8 @@ const invalid = (...problems: ReadonlyArray<string>) =>
 
 export const repoConfig = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const text = yield* fs
-    .readFileString(configFile)
+  const bytes = yield* fs
+    .readFile(configFile)
     .pipe(
       Effect.mapError((error) =>
         invalid(
@@ -49,6 +50,8 @@ export const repoConfig = Effect.gen(function* () {
         ),
       ),
     );
+  const text = utf8Text(bytes);
+  if (text === undefined) return yield* invalid("is not UTF-8 text");
   const parsed = Toml.parse(text);
   if (Result.isFailure(parsed)) return yield* invalid(`not valid TOML: ${parsed.failure.message}`);
   const config = decode(parsed.success);

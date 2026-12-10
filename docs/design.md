@@ -45,7 +45,12 @@ path, or one whose `..` segments climb above the root, is a problem. catchwire r
 normal form, so `./src/add.ts` and `src/../src/add.ts` name the same file as `src/add.ts`. `RepoPath`
 in [`packages/catchwire/src/repo-path.ts`](../packages/catchwire/src/repo-path.ts) holds the rule.
 Later commands copy the repo once per worker, and a path outside the root would not exist in the
-copy. A glob in `catchwire.toml` may not be absolute or contain a `..` segment at all (`RepoGlob`).
+copy. The rule holds for the file the path reaches too: catchwire resolves symbolic links, and a
+path whose real location is outside the repo, through a linked file or a linked parent directory,
+is a problem. An edit and an `also` edit that reach one file through different links edit that one
+file in order. A glob in `catchwire.toml` must be a pattern `FileSystem.glob` accepts relative to
+the repo root: not absolute, and without a `..` segment or an escaped `/` in any brace expansion
+(`RepoGlob`). `catchwire.toml` itself must be UTF-8 text.
 
 ```toml
 catalogs = ["mutants/*.toml"] # globs that find the catalogs
@@ -144,11 +149,11 @@ $ echo $?
 1
 ```
 
-| Exit code | Meaning                                                                                                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0         | every catalog checks out: `1 mutant in 1 catalog checks out`                                                                                                                         |
-| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog glob that matches no file                                                               |
-| 2         | no catalog was checked: `catchwire.toml` is missing, is not valid TOML, or fails its schema (a glob that leaves the repo included); also a usage error or a failure inside catchwire |
+| Exit code | Meaning                                                                                                                                                                                            |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every catalog checks out: `1 mutant in 1 catalog checks out`                                                                                                                                       |
+| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog glob that matches no file                                                                             |
+| 2         | no catalog was checked: `catchwire.toml` is missing, is not UTF-8 text or valid TOML, or fails its schema (a glob that leaves the repo included); also a usage error or a failure inside catchwire |
 
 The split follows ESLint and Ruff, which both exit 1 for findings and 2 for a configuration problem
 or an internal error. Messages carry no line numbers yet, because `effect/encoding/Toml` returns
@@ -161,7 +166,9 @@ Problems found:
 - an edit that breaks a rule in [Edits](#edits);
 - a catcher whose test file does not exist, or whose harness cannot be chosen per
   [Harness choice](#harness-choice). `check` only looks up the test file; it does not read it;
-- a catalog catchwire cannot read, or that is not UTF-8 text;
+- a catalog catchwire cannot read, or that is not UTF-8 text. A catalog glob counts the files it
+  matches and skips directories; a match that is a dangling symbolic link is reported as a catalog
+  that does not exist;
 - a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
 
 ## Harness protocol (sketch, PR 2)

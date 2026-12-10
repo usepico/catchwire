@@ -87,6 +87,20 @@ catcher = { test = "src/add.test.ts", title = "adds" }
       }),
     );
 
+    it.effect("names a catalog that is a dangling symlink and checks the others", () =>
+      Effect.gen(function* () {
+        const result = yield* checked({
+          ...addRepo,
+          "mutants/broken.toml": { symlink: "missing.toml" },
+        });
+        expect(result).toStrictEqual({
+          code: 1,
+          stdout: "mutants/broken.toml: does not exist\n1 problem in 1 catalog\n",
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("exits 2 and names catchwire.toml when the current directory has none", () =>
       Effect.gen(function* () {
         const result = yield* checked(withoutConfig);
@@ -131,7 +145,41 @@ catcher = { test = "src/add.test.ts", title = "adds" }
           code: 2,
           stdout: "",
           stderr:
-            'catchwire.toml: "catalogs[1]": "../*.toml" has a ".." segment; write it relative to the repo root\n',
+            'catchwire.toml: "catalogs[1]": "../*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
+        });
+      }),
+    );
+
+    it.effect("exits 2 when a catalog glob leaves the repo root inside braces", () =>
+      Effect.gen(function* () {
+        const result = yield* checked({
+          ...addRepo,
+          "catchwire.toml": config.replace(
+            'catalogs = ["mutants/*.toml"]',
+            'catalogs = ["{../other,mutants}/*.toml"]',
+          ),
+        });
+        expect(result).toStrictEqual({
+          code: 2,
+          stdout: "",
+          stderr:
+            'catchwire.toml: "catalogs[0]": "{../other,mutants}/*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
+        });
+      }),
+    );
+
+    it.effect("exits 2 when catchwire.toml is not UTF-8 text", () =>
+      Effect.gen(function* () {
+        const [before = "", after = ""] = config.split("bunx");
+        const utf8 = new TextEncoder();
+        const result = yield* checked({
+          ...addRepo,
+          "catchwire.toml": new Uint8Array([...utf8.encode(before), 0xff, ...utf8.encode(after)]),
+        });
+        expect(result).toStrictEqual({
+          code: 2,
+          stdout: "",
+          stderr: "catchwire.toml: is not UTF-8 text\n",
         });
       }),
     );

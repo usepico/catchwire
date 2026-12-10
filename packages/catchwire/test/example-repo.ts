@@ -5,7 +5,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 
-export type Tree = Readonly<Record<string, string | Uint8Array>>;
+export type Tree = Readonly<Record<string, string | Uint8Array | { readonly symlink: string }>>;
 
 export const config = `catalogs = ["mutants/*.toml"]
 
@@ -38,7 +38,9 @@ export const exampleRepo = (tree: Tree) =>
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
       yield* typeof content === "string"
         ? fs.writeFileString(path.join(root, file), content)
-        : fs.writeFile(path.join(root, file), content);
+        : content instanceof Uint8Array
+          ? fs.writeFile(path.join(root, file), content)
+          : fs.symlink(content.symlink, path.join(root, file));
     }
     return root;
   });

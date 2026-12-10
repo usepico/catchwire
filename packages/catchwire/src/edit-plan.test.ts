@@ -145,6 +145,27 @@ describe("catchwire check: edits", () => {
       }),
     );
 
+    it.effect("treats a symlink and the file it points to as one file when it orders edits", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "src/link.ts": { symlink: "add.ts" },
+            "mutants/add.toml": `${addMutant}
+  [[mutant.also]]
+  file = "src/link.ts"
+  find = "a + b"
+  replace = "b + a"
+`,
+          }),
+        ).toStrictEqual(
+          problem(
+            `mutants/add.toml: "add returns the sum": find "a + b" matches 1 time in src/link.ts (0 times after the mutant's earlier edits)`,
+          ),
+        );
+      }),
+    );
+
     it.effect("fails an edit whose file is not UTF-8 text", () =>
       Effect.gen(function* () {
         expect(

@@ -33,6 +33,7 @@
           "effect/FileSystem",
           "effect/Glob",
           "effect/Path",
+          "effect/PathFilter",
           "effect/PlatformError",
           "effect/process",
           "effect/Stdio"

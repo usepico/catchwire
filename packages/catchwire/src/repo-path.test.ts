@@ -1,7 +1,7 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { addMutant, addRepo, checked } from "../test/example-repo.ts";
+import { addMutant, addRepo, checked, exampleRepo } from "../test/example-repo.ts";
 
 const withCatalog = (catalog: string) => checked({ ...addRepo, "mutants/add.toml": catalog });
 
@@ -51,6 +51,60 @@ describe("catchwire check: paths in catalogs", () => {
         ).toStrictEqual(
           problem(
             'mutants/add.toml: "add returns the sum": "catcher.test": "../add.test.ts" is outside the repository',
+          ),
+        );
+      }),
+    );
+
+    it.effect("fails an edit path whose symlink resolves outside the repo", () =>
+      Effect.gen(function* () {
+        const outside = yield* exampleRepo({ "add.ts": addRepo["src/add.ts"] ?? "" });
+        expect(
+          yield* checked({
+            ...addRepo,
+            "src/outside.ts": { symlink: `${outside}/add.ts` },
+            "mutants/add.toml": addMutant.replace('file = "src/add.ts"', 'file = "src/outside.ts"'),
+          }),
+        ).toStrictEqual(
+          problem(
+            'mutants/add.toml: "add returns the sum": src/outside.ts is outside the repository',
+          ),
+        );
+      }),
+    );
+
+    it.effect("fails an edit path whose parent directory is a symlink out of the repo", () =>
+      Effect.gen(function* () {
+        const outside = yield* exampleRepo({ "add.ts": addRepo["src/add.ts"] ?? "" });
+        expect(
+          yield* checked({
+            ...addRepo,
+            vendor: { symlink: outside },
+            "mutants/add.toml": addMutant.replace('file = "src/add.ts"', 'file = "vendor/add.ts"'),
+          }),
+        ).toStrictEqual(
+          problem(
+            'mutants/add.toml: "add returns the sum": vendor/add.ts is outside the repository',
+          ),
+        );
+      }),
+    );
+
+    it.effect("fails a catcher test whose symlink resolves outside the repo", () =>
+      Effect.gen(function* () {
+        const outside = yield* exampleRepo({ "add.test.ts": "" });
+        expect(
+          yield* checked({
+            ...addRepo,
+            "src/outside.test.ts": { symlink: `${outside}/add.test.ts` },
+            "mutants/add.toml": addMutant.replace(
+              'test = "src/add.test.ts"',
+              'test = "src/outside.test.ts"',
+            ),
+          }),
+        ).toStrictEqual(
+          problem(
+            `mutants/add.toml: "add returns the sum": the catcher's test src/outside.test.ts is outside the repository`,
           ),
         );
       }),

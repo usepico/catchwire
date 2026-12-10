@@ -1,3 +1,4 @@
+import * as PathFilter from "effect/PathFilter";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 import { quoted } from "./problem.ts";
@@ -21,11 +22,16 @@ const pathProblem = (path: string): string | undefined =>
   absolute(path) ??
   (segments(path) === undefined ? `${quoted(path)} is outside the repository` : undefined);
 
-const globProblem = (pattern: string): string | undefined =>
-  absolute(pattern) ??
-  (pattern.split("/").includes("..")
-    ? `${quoted(pattern)} has a ".." segment; write it relative to the repo root`
-    : undefined);
+const globProblem = (pattern: string): string | undefined => {
+  const problem = absolute(pattern);
+  if (problem !== undefined) return problem;
+  try {
+    PathFilter.fromInput([pattern]);
+    return undefined;
+  } catch {
+    return `${quoted(pattern)} has a ".." segment or an escaped "/"; write it relative to the repo root`;
+  }
+};
 
 export const RepoGlob = Schema.NonEmptyString.check(Schema.makeFilter(globProblem));
 
