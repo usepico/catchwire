@@ -1,4 +1,6 @@
+import * as CliConfig from "effect/cli/CliConfig";
 import * as Command from "effect/cli/Command";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as Effect from "effect/Effect";
 import packageJson from "../package.json" with { type: "json" };
 import { checkCommand } from "./check-command.ts";
@@ -13,4 +15,5 @@ const root = Command.make("catchwire").pipe(
 
 export const catchwire = Command.run(root, { version: packageJson.version }).pipe(
   Effect.onError(reported),
+  Effect.provide(CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] })),
 );

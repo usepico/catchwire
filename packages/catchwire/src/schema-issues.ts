@@ -18,7 +18,7 @@ const format = SchemaIssue.makeFormatterStandardSchemaV1({
 });
 
 const isKeyIssue = (message: string): boolean =>
-  Object.values(keyIssues).some((m) => m === message);
+  Object.values(keyIssues).some((known) => known === message);
 
 export const issueMessages = (issue: SchemaIssue.Issue): ReadonlyArray<string> =>
   format(issue).issues.map(({ message, path = [] }) => {
