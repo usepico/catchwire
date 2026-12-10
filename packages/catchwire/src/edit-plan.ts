@@ -15,8 +15,6 @@ const shown = (find: string): string => {
   return quoted(first === find ? find : `${first}...`);
 };
 
-// An edit's find must match once in the file as committed, so the catalog points at real code,
-// and once in the text the mutant's earlier edits left, so the edit lands where it says.
 export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): ReadonlyArray<string> => {
   const applied = new Map<string, { readonly original: string; readonly mutated: string }>();
   const problems: string[] = [];

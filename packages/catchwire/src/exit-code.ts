@@ -7,9 +7,6 @@ import type * as Runtime from "effect/Runtime";
 import { ProblemsFound } from "./check-command.ts";
 import { ConfigInvalid } from "./repo-config.ts";
 
-// 0: every catalog checks out. 1: the check ran and found problems. 2: no check ran, because
-// catchwire.toml or the command line is unusable, or catchwire itself failed. ESLint and Ruff
-// split their exit codes the same way.
 const exitCodeOf = (cause: Cause.Cause<unknown>): number => {
   if (Cause.hasInterruptsOnly(cause)) return 130;
   const failure = Cause.squash(cause);

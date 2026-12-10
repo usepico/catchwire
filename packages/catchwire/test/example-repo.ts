@@ -22,7 +22,6 @@ replace = "a - b"
 catcher = { test = "src/add.test.ts", title = "adds" }
 `;
 
-// The repo from the README: one source file, its test, and one catalog with one mutant.
 export const addRepo: Tree = {
   "catchwire.toml": config,
   "src/add.ts": "export const add = (a: number, b: number) => a + b;\n",

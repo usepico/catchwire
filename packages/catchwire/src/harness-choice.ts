@@ -24,8 +24,6 @@ export const harnessesOf = (config: RepoConfig): Harnesses => {
 
 const listed = (names: ReadonlyArray<string>): string => names.map(quoted).join(", ");
 
-// An explicit harness wins; otherwise the test path must fall under exactly one harness's tests
-// globs, so a catcher never depends on the order of the [harness.*] tables.
 export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): ReadonlyArray<string> => {
   if (catcher.harness !== undefined)
     return harnesses.names.includes(catcher.harness)
