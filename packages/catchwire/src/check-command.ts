@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { parseCatalog } from "./catalog.ts";
+import { mutantsOf, parseCatalog } from "./catalog.ts";
 import { catalogProblems } from "./check.ts";
 import type { FileState } from "./files.ts";
 import { harnessesOf } from "./harness-choice.ts";
@@ -54,7 +54,7 @@ const check = Effect.gen(function* () {
   const catalogs = yield* Effect.forEach(found.paths, (path) =>
     Effect.map(fs.readFileString(path), (text) => parseCatalog(path, text)),
   );
-  const mutants = catalogs.flatMap((catalog) => catalog.mutants);
+  const mutants = catalogs.flatMap(mutantsOf);
   const paths = new Set(
     mutants.flatMap(({ edits, catcher }) => [...edits.map(({ file }) => file), catcher.test]),
   );

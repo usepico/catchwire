@@ -36,6 +36,28 @@ describe("catchwire check: catalogs", () => {
       }),
     );
 
+    it.effect("reports a misspelled key in the order of the catalog's mutants", () =>
+      Effect.gen(function* () {
+        const first = addMutant.replace('find = "a + b"', 'find = "a * b"');
+        const second = addMutant
+          .replace("add returns the sum", "add takes numbers")
+          .replace("catcher =", "cather =");
+        expect(
+          yield* checked({ ...addRepo, "mutants/add.toml": `${first}\n${second}` }),
+        ).toStrictEqual({
+          code: 1,
+          stdout: [
+            'mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
+            'mutants/add.toml: "add takes numbers": unknown key "cather"',
+            'mutants/add.toml: "add takes numbers": missing key "catcher"',
+            "3 problems in 1 catalog",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("fails an unknown key inside an also edit", () =>
       Effect.gen(function* () {
         expect(

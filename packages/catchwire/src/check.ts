@@ -1,3 +1,4 @@
+import * as Result from "effect/Result";
 import type { Catalog } from "./catalog.ts";
 import { editProblems } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
@@ -16,9 +17,11 @@ export const catalogProblems = (
   files: Files,
 ): ReadonlyArray<Problem> => {
   const firstSeen = new Map<string, string>();
-  return catalogs.flatMap(({ path, mutants, problems }) => [
+  return catalogs.flatMap(({ path, problems, entries }) => [
     ...problems,
-    ...mutants.flatMap((mutant) => {
+    ...entries.flatMap((entry) => {
+      if (Result.isFailure(entry)) return entry.failure;
+      const mutant = entry.success;
       const seen = firstSeen.get(mutant.id);
       if (seen === undefined) firstSeen.set(mutant.id, path);
       return [

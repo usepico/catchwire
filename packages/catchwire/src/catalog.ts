@@ -14,9 +14,12 @@ const decodeMutant = Schema.decodeUnknownResult(CatalogMutant, options);
 
 export interface Catalog {
   readonly path: string;
-  readonly mutants: ReadonlyArray<Mutant>;
   readonly problems: ReadonlyArray<Problem>;
+  readonly entries: ReadonlyArray<Result.Result<Mutant, ReadonlyArray<Problem>>>;
 }
+
+export const mutantsOf = (catalog: Catalog): ReadonlyArray<Mutant> =>
+  catalog.entries.flatMap((entry) => (Result.isSuccess(entry) ? [entry.success] : []));
 
 const mutantProblem = (path: string, raw: unknown, index: number, message: string): Problem =>
   Predicate.isObject(raw) && typeof raw["id"] === "string" && raw["id"] !== ""
@@ -28,24 +31,25 @@ export const parseCatalog = (path: string, text: string): Catalog => {
   if (Result.isFailure(parsed))
     return {
       path,
-      mutants: [],
       problems: [{ file: path, message: `not valid TOML: ${parsed.failure.message}` }],
+      entries: [],
     };
   const table = decodeTable(parsed.success);
   if (Result.isFailure(table))
     return {
       path,
-      mutants: [],
       problems: issueMessages(table.failure.issue).map((message) => ({ file: path, message })),
+      entries: [],
     };
-  const mutants: Mutant[] = [];
-  const problems: Problem[] = [];
-  table.success.mutant.forEach((raw, index) => {
-    const decoded = decodeMutant(raw);
-    if (Result.isSuccess(decoded)) mutants.push(fromCatalog(decoded.success));
-    else
-      for (const message of issueMessages(decoded.failure.issue))
-        problems.push(mutantProblem(path, raw, index, message));
-  });
-  return { path, mutants, problems };
+  return {
+    path,
+    problems: [],
+    entries: table.success.mutant.map((raw, index) =>
+      Result.mapBoth(decodeMutant(raw), {
+        onSuccess: fromCatalog,
+        onFailure: (error) =>
+          issueMessages(error.issue).map((message) => mutantProblem(path, raw, index, message)),
+      }),
+    ),
+  };
 };
