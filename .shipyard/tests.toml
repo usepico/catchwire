@@ -1,0 +1,23 @@
+# catchwire's tests, run by shipyard. Each command runs the package.json script of the same name.
+version = 1
+
+[[setup]]
+run = ["bun", "--version"]
+key = true
+
+[[setup]]
+run = ["bun", "install", "--frozen-lockfile"]
+
+[commands]
+"fmt:check" = ["bun", "run", "fmt:check"]
+lint = ["bun", "run", "lint"]
+typecheck = ["bun", "run", "typecheck"]
+"test:all" = ["bun", "run", "test:all"]
+
+[tests]
+"*" = ["fmt:check", "lint", "typecheck", "test:all"]
+
+[groups]
+pr = { type = "touched" }
+merge = { type = "group", name = "pr" }
+ci = { type = "whole" }

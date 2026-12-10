@@ -1,0 +1,122 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
+  "options": {
+    "typeAware": true
+  },
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-require-imports": "error",
+    "import/no-cycle": [
+      "error",
+      {
+        "ignoreTypes": true
+      }
+    ],
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "effect",
+            "message": "Import one namespace per module (effect/Effect, effect/Schema, ...), not the effect barrel."
+          }
+        ],
+        "patterns": [
+          {
+            "regex": "^effect/[a-z][a-z-]*$",
+            "message": "Import one namespace per module (effect/sql/SqlClient), not an area barrel such as effect/sql."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/test/**"],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "mock",
+            "message": "Drive the CLI against an example repo and assert its output and exit code, not a mocked module (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "doMock",
+            "message": "Drive the CLI against an example repo and assert its output and exit code, not a mocked module (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "spyOn",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalled",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledAfter",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledBefore",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledExactlyOnceWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledOnce",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledTimes",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenLastCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toHaveBeenNthCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toBeCalled",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toBeCalledTimes",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "toBeCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "lastCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          },
+          {
+            "property": "nthCalledWith",
+            "message": "Assert output and state, not that a function was called (AGENTS.md \"Tests\")."
+          }
+        ]
+      }
+    }
+  ]
+}

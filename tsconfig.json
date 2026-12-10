@@ -1,0 +1,60 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "moduleDetection": "force",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "useDefineForClassFields": true,
+    "skipLibCheck": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect"],
+        "ignoreEffectErrorsInTscExitCode": false,
+        "ignoreEffectWarningsInTscExitCode": false,
+        "allowedUnstableApis": [
+          "@effect/platform-bun",
+          "@effect/vitest",
+          "effect/cli",
+          "effect/encoding/Toml",
+          "effect/FileSystem",
+          "effect/Glob",
+          "effect/Path",
+          "effect/PlatformError",
+          "effect/process",
+          "effect/Stdio"
+        ],
+        "allowedExperimentalApis": ["effect/Glob"],
+        "diagnosticSeverity": {
+          "preferNamespaceImport": "error",
+          "leakingRequirements": "error",
+          "missingEffectServiceDependency": "error",
+          "globalJsonInEffect": "error",
+          "nodeBuiltinImport": "error",
+          "globalDate": "error",
+          "globalConsole": "error",
+          "globalRandom": "error",
+          "globalTimers": "error",
+          "globalFetch": "error",
+          "globalFetchInEffect": "error",
+          "cryptoRandomUUID": "error"
+        }
+      }
+    ]
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
+}
