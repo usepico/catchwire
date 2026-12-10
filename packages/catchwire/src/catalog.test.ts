@@ -1,0 +1,80 @@
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { addMutant, addRepo, checked } from "../test/example-repo.ts";
+
+describe("catchwire check: catalogs", () => {
+  it.layer(BunServices.layer)((it) => {
+    it.effect("fails a mutant id that two catalogs use, and names the first catalog", () =>
+      Effect.gen(function* () {
+        expect(yield* checked({ ...addRepo, "mutants/sum.toml": addMutant })).toStrictEqual({
+          code: 1,
+          stdout:
+            'mutants/sum.toml: "add returns the sum": duplicate id: another mutant in mutants/add.toml has it\n1 problem in 1 catalog\n',
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("fails a misspelled key and names the file and the key", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "mutants/add.toml": addMutant.replace("catcher =", "cather ="),
+          }),
+        ).toStrictEqual({
+          code: 1,
+          stdout: [
+            'mutants/add.toml: "add returns the sum": unknown key "cather"',
+            'mutants/add.toml: "add returns the sum": missing key "catcher"',
+            "2 problems in 1 catalog",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("fails an unknown key inside an also edit", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "mutants/add.toml": `${addMutant}\n  [[mutant.also]]\n  fnid = "x"\n  find = "y"\n  replace = "z"\n`,
+          }),
+        ).toStrictEqual({
+          code: 1,
+          stdout:
+            'mutants/add.toml: "add returns the sum": unknown key "also[0].fnid"\n1 problem in 1 catalog\n',
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("names a mutant without an id by its position", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...addRepo,
+            "mutants/add.toml": `${addMutant}\n${addMutant.replace('id = "add returns the sum"\n', "")}`,
+          }),
+        ).toStrictEqual({
+          code: 1,
+          stdout: 'mutants/add.toml: mutant 2: missing key "id"\n1 problem in 1 catalog\n',
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("fails a catalog that is not valid TOML, names it, and checks the others", () =>
+      Effect.gen(function* () {
+        const result = yield* checked({ ...addRepo, "mutants/broken.toml": "[[mutant]\n" });
+        expect(result.code).toBe(1);
+        expect(result.stdout).toMatch(
+          /^mutants\/broken\.toml: not valid TOML: .+\n1 problem in 1 catalog\n$/u,
+        );
+      }),
+    );
+  });
+});
