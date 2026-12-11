@@ -123,3 +123,24 @@ file = "packages/catchwire/src/diff-command.ts"
 find = 'head: head === undefined ? "working tree" : yield* commitOf(head),'
 replace = 'head: head === undefined ? "working tree" : head,'
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints the same diff as one JSON document with --json" }
+
+[[mutant]]
+id = "diff finds the head commit's catalogs with the catalog globs"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "return (path) => globs.some((glob) => Glob.match(glob, path));"
+replace = "return () => false;"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
+
+[[mutant]]
+id = "diff reads the working tree's catalogs from their files"
+file = "packages/catchwire/src/repo-check.ts"
+find = ": parseCatalog(file, read.text);"
+replace = ': parseCatalog(file, "");'
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "compares the working tree without a head, and says it has uncommitted changes" }
+
+[[mutant]]
+id = "a catchwire.toml that is not valid TOML is a catchwire.toml problem"
+file = "packages/catchwire/src/repo-config.ts"
+find = "return yield* invalid({ message: `not valid TOML: ${parsed.failure}` });"
+replace = "return yield* Effect.die(parsed.failure);"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when catchwire.toml is not valid TOML" }
