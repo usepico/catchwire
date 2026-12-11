@@ -59,7 +59,6 @@ const baselineOf = (result: RunResult): Baseline => {
 export const baselineRun = (harnesses: Harnesses, assigned: Assigned) =>
   Effect.map(harnesses.run(assigned.harness, request(assigned, [])), baselineOf);
 
-// The harness reports a pinned file's diagnostics by the line numbers of its mutated text.
 const testText = (catcher: Catcher, files: Files, mutated: ReadonlyMap<string, MutatedFile>) => {
   const source = files.sources.get(catcher.test);
   return source === undefined || "problem" in source
