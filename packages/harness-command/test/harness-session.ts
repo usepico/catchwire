@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 const main = `${import.meta.dirname}/../src/main.ts`;
+const catchwireMain = `${import.meta.dirname}/../../catchwire/src/main.ts`;
 const workspaceModules = `${import.meta.dirname}/../../../node_modules`;
 
 export const vitestRepo = (files: Readonly<Record<string, string>>) =>
@@ -76,4 +77,27 @@ export const running = (pids: ReadonlyArray<number>) =>
       if (Number(yield* handle.exitCode) === 0) alive.push(pid);
     }
     return alive;
+  }).pipe(Effect.scoped);
+
+export const harnessCommand: ReadonlyArray<string> = ["bun", main, "vitest"];
+
+// Runs the catchwire CLI in `cwd` with its own TMPDIR, so the run's copy stays out of other tests.
+export const catchwireRun = (cwd: string, tmp: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const handle = yield* spawner.spawn(
+      ChildProcess.make("bun", [catchwireMain, "run"], {
+        cwd,
+        env: { TMPDIR: tmp },
+        extendEnv: true,
+      }),
+    );
+    const [stdout, stderr] = yield* Effect.all(
+      [
+        Stream.mkString(Stream.decodeText(handle.stdout)),
+        Stream.mkString(Stream.decodeText(handle.stderr)),
+      ],
+      { concurrency: 2 },
+    );
+    return { code: Number(yield* handle.exitCode), stdout, stderr };
   }).pipe(Effect.scoped);
