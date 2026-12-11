@@ -21,9 +21,10 @@
     "catchwire": "bun --no-install packages/catchwire/src/main.ts",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "bun run --sequential --no-exit-on-error lint:oxlint lint:line-caps",
+    "lint": "bun run --sequential --no-exit-on-error lint:oxlint lint:line-caps lint:package-deps",
     "lint:oxlint": "oxlint",
     "lint:line-caps": "bun scripts/check-line-caps.ts",
+    "lint:package-deps": "bun scripts/check-package-deps.ts",
     "typecheck": "effect-tsgo tsc --noEmit -p tsconfig.json",
     "test": "bun --bun run vitest run --changed origin/main",
     "test:all": "bun --bun run vitest run"
