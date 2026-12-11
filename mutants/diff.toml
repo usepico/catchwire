@@ -106,7 +106,7 @@ catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints a head
 [[mutant]]
 id = "diff names the commit of a problem in a catalog it read with git"
 file = "packages/catchwire/src/diff-command.ts"
-find = "file: rev === undefined ? problem.file : `${rev}:${problem.file}`,"
+find = "file: shown(problem.file),"
 replace = "file: problem.file,"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints a base catalog that does not decode with its commit, and exits 1" }
 

@@ -234,8 +234,8 @@ catcher = { test = "packages/catchwire/src/catalog-lines.test.ts", title = "poin
 [[mutant]]
 id = "a duplicate id names the line of its first use"
 file = "packages/catchwire/src/check.ts"
-find = 'place(seen.catalog.path, mutantLine(seen.catalog, seen.index, ["id"]))'
-replace = "place(seen.catalog.path, undefined)"
+find = 'place(shown(seen.catalog.path), mutantLine(seen.catalog, seen.index, ["id"]))'
+replace = "place(shown(seen.catalog.path), undefined)"
 catcher = { test = "packages/catchwire/src/catalog-lines.test.ts", title = "points a duplicate id at its second use and names the line of the first" }
 
 [[mutant]]
