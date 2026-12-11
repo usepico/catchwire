@@ -10,6 +10,7 @@
   "type": "module",
   "dependencies": {
     "@effect/platform-bun": "catalog:",
+    "@usepico/catchwire-protocol": "workspace:*",
     "effect": "catalog:",
     "toml-eslint-parser": "catalog:"
   }

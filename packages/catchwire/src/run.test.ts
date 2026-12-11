@@ -1,0 +1,268 @@
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import {
+  fakeConfig,
+  fakeMutant,
+  fakeRepo,
+  jsonLines,
+  leftovers,
+  pidsIn,
+  runIn,
+  running,
+  scratchDirectory,
+} from "../test/fake-harness.ts";
+
+const timeless = (stdout: string): string =>
+  stdout.replace(/ tested in [\dm. ]+s/u, " tested in Xs");
+
+const logged = (name: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    return path.join(yield* scratchDirectory, name);
+  });
+
+describe("catchwire run: verdicts", () => {
+  it.layer(BunServices.layer)((it) => {
+    it.effect(
+      "prints one verdict per mutant and a summary, and exits 1 unless all are caught",
+      () =>
+        Effect.gen(function* () {
+          const result = yield* runIn(
+            fakeRepo([
+              fakeMutant("the value is one", { title: "expect 1" }),
+              fakeMutant("the value ignores a leading space", { title: "expect 1", replace: " 1" }),
+              fakeMutant("the value has a test", { title: "absent" }),
+              fakeMutant("the value test runs", { title: "skipped" }),
+              fakeMutant("the harness survives the value", { title: "crash" }),
+            ]),
+          );
+          expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+            code: 1,
+            stdout: [
+              'mutants/fake.toml:2: "the value is one": caught (assertion)',
+              'mutants/fake.toml:9: "the value ignores a leading space": survived (every test passed)',
+              `mutants/fake.toml:16: "the value has a test": empty (no test matches the catcher's title)`,
+              `mutants/fake.toml:23: "the value test runs": empty (the catcher's test is skipped)`,
+              'mutants/fake.toml:30: "the harness survives the value": broken (the harness exited with code 1 before replying)',
+              "  first line",
+              "  boom",
+              "5 mutants tested in Xs: 1 caught, 1 survived, 2 empty, 1 broken",
+              "",
+            ].join("\n"),
+            stderr: "",
+          });
+          expect(yield* leftovers(result.tmp)).toStrictEqual([]);
+        }),
+    );
+
+    it.effect("exits 0 when every mutant is caught", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(
+          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+        );
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 0,
+          stdout:
+            'mutants/fake.toml:2: "the value is one": caught (assertion)\n1 mutant tested in Xs: 1 caught\n',
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect(
+      "runs each catcher on the unmutated source, then once per mutant with its files",
+      () =>
+        Effect.gen(function* () {
+          const requests = yield* logged("requests.jsonl");
+          const { code } = yield* runIn(
+            fakeRepo(
+              [
+                fakeMutant("the value is one", { title: "expect 1" }),
+                fakeMutant("the value is not three", { title: "expect 1", replace: "3" }),
+              ],
+              fakeConfig([`--requests=${requests}`]),
+            ),
+          );
+          expect(code).toBe(0);
+          const run = (changed: ReadonlyArray<string>) => ({
+            test: "checks/value.txt",
+            title: "expect 1",
+            changed,
+            timeoutMs: 120000,
+          });
+          expect(yield* jsonLines(requests)).toStrictEqual([
+            { id: 1, run: run([]) },
+            { id: 2, run: run(["checks/value.txt"]) },
+            { id: 3, run: run(["checks/value.txt"]) },
+          ]);
+        }),
+    );
+
+    it.effect("stops before any mutant when a catcher fails on the unmutated source", () =>
+      Effect.gen(function* () {
+        const requests = yield* logged("requests.jsonl");
+        const result = yield* runIn(
+          fakeRepo(
+            [
+              fakeMutant("the value is one", { title: "expect 1" }),
+              fakeMutant("the value is two", { title: "expect 2" }),
+              fakeMutant("the value is three", { title: "expect 3", replace: "3" }),
+            ],
+            fakeConfig([`--requests=${requests}`]),
+          ),
+        );
+        expect(result).toMatchObject({
+          code: 1,
+          stdout: [
+            'checks/value.txt: "expect 2": fails on the unmutated source (assertion)',
+            'checks/value.txt: "expect 3": fails on the unmutated source (assertion)',
+            "2 catchers fail on the unmutated source, so catchwire applied no mutant",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+        expect(yield* jsonLines(requests)).toMatchObject([
+          { run: { changed: [] } },
+          { run: { changed: [] } },
+          { run: { changed: [] } },
+        ]);
+      }),
+    );
+
+    it.effect(
+      "marks the mutants of a catcher that runs no test or breaks without applying them",
+      () =>
+        Effect.gen(function* () {
+          const requests = yield* logged("requests.jsonl");
+          const result = yield* runIn({
+            ...fakeRepo(
+              [
+                fakeMutant("the value has a test", { title: "absent" }),
+                fakeMutant("the other harness starts", {
+                  title: "other",
+                  test: "checks/other.txt",
+                }),
+              ],
+              fakeConfig(
+                [`--requests=${requests}`],
+                `
+[harness.other]
+tests = ["checks/other.txt"]
+command = ["bun", "harness.cjs", "--exit-at-start"]
+`,
+              ).replace('tests = ["checks/*.txt"]', 'tests = ["checks/value.txt"]'),
+            ),
+            "checks/other.txt": "1\n",
+          });
+          expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+            code: 1,
+            stdout: [
+              `mutants/fake.toml:2: "the value has a test": empty (no test matches the catcher's title)`,
+              'mutants/fake.toml:9: "the other harness starts": broken (on the unmutated source, the harness exited with code 3 before its handshake)',
+              "  cannot start: no runtime",
+              "2 mutants tested in Xs: 1 empty, 1 broken",
+              "",
+            ].join("\n"),
+          });
+          expect(yield* jsonLines(requests)).toHaveLength(1);
+        }),
+    );
+  });
+});
+
+describe("catchwire run: harness protocol", () => {
+  it.layer(BunServices.layer)((it) => {
+    it.effect("stops a harness at its timeout, kills its processes, and starts a fresh one", () =>
+      Effect.gen(function* () {
+        const pids = yield* logged("pids");
+        const result = yield* runIn(
+          fakeRepo(
+            [
+              fakeMutant("the harness answers", { title: "hang" }),
+              fakeMutant("the value is one", { title: "expect 1" }),
+            ],
+            fakeConfig([`--pid-file=${pids}`]).replace(
+              'tests = ["checks/*.txt"]',
+              'tests = ["checks/*.txt"]\ntimeout = 1',
+            ),
+          ),
+        );
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "the harness answers": broken (the harness sent no reply within 1s, so catchwire stopped it)',
+            'mutants/fake.toml:9: "the value is one": caught (assertion)',
+            "2 mutants tested in Xs: 1 caught, 1 broken",
+            "",
+          ].join("\n"),
+        });
+        const started = yield* pidsIn(pids);
+        expect(started).toHaveLength(3);
+        expect(yield* running(started)).toStrictEqual([]);
+      }),
+    );
+
+    it.effect("marks a mutant broken when the harness breaks the protocol", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(
+          fakeRepo([
+            fakeMutant("the harness replies in JSON", { title: "garble" }),
+            fakeMutant("the harness echoes the id", { title: "wrong id" }),
+          ]),
+        );
+        expect(timeless(result.stdout)).toBe(
+          [
+            'mutants/fake.toml:2: "the harness replies in JSON": broken (the harness replied with a line that is not a reply: not json)',
+            'mutants/fake.toml:9: "the harness echoes the id": broken (the harness replied to request 5, not to request 4)',
+            "2 mutants tested in Xs: 2 broken",
+            "",
+          ].join("\n"),
+        );
+      }),
+    );
+
+    it.effect("marks a mutant broken when the harness sends no handshake or a garbled one", () =>
+      Effect.gen(function* () {
+        const mutants = [fakeMutant("the value is one", { title: "expect 1" })];
+        const silent = yield* runIn(
+          fakeRepo(
+            mutants,
+            fakeConfig(["--silent"]).replace(
+              'tests = ["checks/*.txt"]',
+              'tests = ["checks/*.txt"]\ntimeout = 0.5',
+            ),
+          ),
+        );
+        expect(timeless(silent.stdout)).toBe(
+          'mutants/fake.toml:2: "the value is one": broken (on the unmutated source, the harness sent no handshake within 0.5s, so catchwire stopped it)\n1 mutant tested in Xs: 1 broken\n',
+        );
+        const garbled = yield* runIn(fakeRepo(mutants, fakeConfig(["--garbled-handshake"])));
+        expect(timeless(garbled.stdout)).toBe(
+          `mutants/fake.toml:2: "the value is one": broken (on the unmutated source, the harness's first line is not a catchwire handshake: hello)\n1 mutant tested in Xs: 1 broken\n`,
+        );
+      }),
+    );
+
+    it.effect(
+      "stops the run with exit code 2 when the harness speaks another protocol version",
+      () =>
+        Effect.gen(function* () {
+          const result = yield* runIn(
+            fakeRepo(
+              [fakeMutant("the value is one", { title: "expect 1" })],
+              fakeConfig(["--version-2"]),
+            ),
+          );
+          expect(result).toMatchObject({
+            code: 2,
+            stdout: "",
+            stderr:
+              'catchwire: harness "fake" speaks protocol version 2, and this catchwire speaks version 1\n',
+          });
+          expect(yield* leftovers(result.tmp)).toStrictEqual([]);
+        }),
+    );
+  });
+});

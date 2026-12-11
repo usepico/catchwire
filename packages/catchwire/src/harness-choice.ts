@@ -24,6 +24,18 @@ export const harnessesOf = (config: RepoConfig): Harnesses => {
 
 const listed = (names: ReadonlyArray<string>): string => names.map(quoted).join(", ");
 
+const matching = (catcher: Catcher, harnesses: Harnesses): ReadonlyArray<string> =>
+  harnesses.testsOf
+    .filter(({ tests }) => tests.some((glob) => Glob.match(glob, catcher.test)))
+    .map(({ name }) => name);
+
+export const harnessOf = (catcher: Catcher, harnesses: Harnesses): string | undefined => {
+  if (catcher.harness !== undefined)
+    return harnesses.names.includes(catcher.harness) ? catcher.harness : undefined;
+  const [only, ...more] = matching(catcher, harnesses);
+  return more.length === 0 ? only : undefined;
+};
+
 export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): ReadonlyArray<Finding> => {
   if (catcher.harness !== undefined)
     return harnesses.names.includes(catcher.harness)
@@ -36,9 +48,7 @@ export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): Readonl
               (harnesses.names.length === 0 ? "" : ` (it defines ${listed(harnesses.names)})`),
           },
         ];
-  const matched = harnesses.testsOf
-    .filter(({ tests }) => tests.some((glob) => Glob.match(glob, catcher.test)))
-    .map(({ name }) => name);
+  const matched = matching(catcher, harnesses);
   if (matched.length === 1) return [];
   return [
     {
