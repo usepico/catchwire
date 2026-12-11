@@ -4,6 +4,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Runtime from "effect/Runtime";
+import { GitFailed } from "./git-change.ts";
 import { HarnessVersionMismatch } from "./harness-process.ts";
 import { protocolVersion } from "@usepico/catchwire-protocol";
 import { quoted } from "./problem.ts";
@@ -34,7 +35,11 @@ export const reported = (cause: Cause.Cause<unknown>) => {
     return Effect.forEach(failure.problems, (problem) => Console.error(problem), {
       discard: true,
     });
-  if (failure instanceof UsageError || failure instanceof CopyFailed)
+  if (
+    failure instanceof UsageError ||
+    failure instanceof CopyFailed ||
+    failure instanceof GitFailed
+  )
     return Console.error(`catchwire: ${failure.message}`);
   if (failure instanceof HarnessVersionMismatch)
     return Console.error(

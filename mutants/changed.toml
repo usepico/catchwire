@@ -1,0 +1,149 @@
+[[mutant]]
+id = "catchwire has a changed command"
+file = "packages/catchwire/src/catchwire.ts"
+find = "Command.withSubcommands([checkCommand, runCommand, changedCommand]),"
+replace = "Command.withSubcommands([checkCommand, runCommand]),"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "lists a source file that gained code with no added or changed mutant" }
+
+[[mutant]]
+id = "a source file that gained code with no added or changed mutant makes changed exit 1"
+file = "packages/catchwire/src/changed-command.ts"
+find = "if (missing.length > 0) return yield* new RunFailed();"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "lists a source file that gained code with no added or changed mutant" }
+
+[[mutant]]
+id = "changed runs the added and changed mutants"
+file = "packages/catchwire/src/changed-command.ts"
+find = "if (added.length > 0) {"
+replace = "if (added.length < 0) {"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs only the added mutant, and exits 0 when it is caught" }
+
+[[mutant]]
+id = "changed notes uncommitted changes in its summary"
+file = "packages/catchwire/src/changed-command.ts"
+find = 'dirty ? "; the working tree has uncommitted changes, and the comparison included them" : ""'
+replace = '""'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "gives the same result for uncommitted changes, untracked files included, and says so" }
+
+[[mutant]]
+id = "an added mutant covers the file of its first edit"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "mutant.edits[0].file === path"
+replace = "mutant.edits[0].file !== path"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs only the added mutant, and exits 0 when it is caught" }
+
+[[mutant]]
+id = "a mutant equal to one of the same catalog at the base is neither added nor changed"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "!kept.some((old) => Equal.equals(old, mutant))"
+replace = "kept.length >= 0"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs only the added mutant, and exits 0 when it is caught" }
+
+[[mutant]]
+id = "a mutant whose replace changed counts as changed"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "Equal.equals(old, mutant)"
+replace = "old.id === mutant.id"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs an existing mutant again when its replace changes, and no other" }
+
+[[mutant]]
+id = "a blank added line is not code"
+file = "packages/catchwire/src/changed-rules.ts"
+find = 'line.trim() !== "" && '
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
+
+[[mutant]]
+id = "an added line an ignore pattern matches is not code"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "!ignore.some((regex) => regex.test(line))"
+replace = "true"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
+
+[[mutant]]
+id = "a catalog is never source"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "...catalogs,"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "never counts catalogs, harness tests or excluded files as source" }
+
+[[mutant]]
+id = "a file a harness's tests globs match is never source"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "...Object.values(harness).flatMap(({ tests }) => tests),"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "never counts catalogs, harness tests or excluded files as source" }
+
+[[mutant]]
+id = "a file the [changed] exclude globs match is not source"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "...(changed.exclude ?? []),"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "never counts catalogs, harness tests or excluded files as source" }
+
+[[mutant]]
+id = "without a [changed] table no file is source"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "if (changed === undefined) return () => false;"
+replace = "if (changed === undefined) return () => true;"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "checks only added or changed mutants without a [changed] table" }
+
+[[mutant]]
+id = "changed compares with the merge base of the base and HEAD"
+file = "packages/catchwire/src/git-change.ts"
+find = 'const since = (yield* git(["merge-base", base, "HEAD"])).trim();'
+replace = "const since = base;"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares with the merge base, so later commits on the base do not count" }
+
+[[mutant]]
+id = "a renamed file is compared with its old path"
+file = "packages/catchwire/src/git-change.ts"
+find = 'files.push({ from: path, to: fields.shift() ?? "" });'
+replace = 'files.push({ from: undefined, to: fields.shift() ?? "" });'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares a renamed source file with its old path" }
+
+[[mutant]]
+id = "an untracked file is part of the change"
+file = "packages/catchwire/src/git-change.ts"
+find = "...untracked.map((to) => ({ from: undefined, to }))"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "gives the same result for uncommitted changes, untracked files included, and says so" }
+
+[[mutant]]
+id = "only added lines can gain code, not removed ones"
+file = "packages/catchwire/src/git-change.ts"
+find = '(line.startsWith("+") ? [line.slice(1)] : [])'
+replace = '(line.startsWith("+") || line.startsWith("-") ? [line.slice(1)] : [])'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file only loses code" }
+
+[[mutant]]
+id = "a catalog at the base is read from git"
+file = "packages/catchwire/src/git-change.ts"
+find = "if (atBase.has(path))"
+replace = "if (atBase.size < 0)"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs only the added mutant, and exits 0 when it is caught" }
+
+[[mutant]]
+id = "a git command that fails exits 2 and says why"
+file = "packages/catchwire/src/exit-code.ts"
+find = '''
+    failure instanceof CopyFailed ||
+    failure instanceof GitFailed'''
+replace = '''
+    failure instanceof CopyFailed'''
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "exits 2 on a base git cannot find or an ignore pattern that is not a regex" }
+
+[[mutant]]
+id = "an ignore pattern that is not a regular expression is a catchwire.toml problem"
+file = "packages/catchwire/src/repo-config.ts"
+find = 'new RegExp(pattern, "u");'
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "exits 2 on a base git cannot find or an ignore pattern that is not a regex" }
+
+[[mutant]]
+id = "run selects mutants by the catalogs under its paths"
+file = "packages/catchwire/src/run-command.ts"
+find = "selects: ({ catalog }) => inCatalogs(catalog),"
+replace = "selects: () => true,"
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "runs only the mutants of the catalogs under the given paths" }

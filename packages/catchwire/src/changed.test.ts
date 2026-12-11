@@ -1,0 +1,265 @@
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { writeTree } from "../test/example-repo.ts";
+import { fakeConfig, fakeHarness } from "../test/fake-harness.ts";
+import { branchedRepo, changedIn, commitTree, git } from "../test/git-repo.ts";
+
+const timeless = (stdout: string): string =>
+  stdout.replace(/ tested in [\dm. ]+s/u, " tested in Xs");
+
+const lines = (...all: ReadonlyArray<string>): string => [...all, ""].join("\n");
+
+const changedConfig = (rules = "source = [\"src/**/*.ts\"]\nignore = ['^\\s*//']") =>
+  fakeConfig([], `\n[changed]\n${rules}\n`);
+
+const sourceMutant = (
+  id: string,
+  { file = "src/add.ts", find, replace }: { file?: string; find: string; replace: string },
+): string => `[[mutant]]
+id = ${JSON.stringify(id)}
+file = ${JSON.stringify(file)}
+find = ${JSON.stringify(find)}
+replace = ${JSON.stringify(replace)}
+catcher = { test = "checks/add.txt", title = ${JSON.stringify(`${file} contains ${find}`)} }
+`;
+
+const addSource = "export const add = (a: number, b: number) => a + b;\n";
+const subSource = `${addSource}
+export const sub = (a: number, b: number) => {
+  return a - b;
+};
+`;
+const sumMutant = sourceMutant("add returns the sum", { find: "a + b", replace: "a * b" });
+const namedMutant = sourceMutant("add is named add", { find: "add = ", replace: "plus = " });
+const subMutant = sourceMutant("sub returns the difference", { find: "a - b", replace: "a + b" });
+
+const base = {
+  "catchwire.toml": changedConfig(),
+  "harness.cjs": fakeHarness,
+  "checks/add.txt": "add\n",
+  "src/add.ts": addSource,
+  "src/one.ts": "export const one = 1;\nexport const two = 2;\n",
+  "mutants/add.toml": [sumMutant, namedMutant].join("\n"),
+};
+
+const uncoveredAdd = lines(
+  "src/add.ts: gained code, and no added or changed mutant names it as its file",
+  "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed",
+);
+
+const nothing =
+  "no source file gained code since main and no mutant was added or changed, so there is nothing to check\n";
+
+describe("catchwire changed", () => {
+  it.layer(BunServices.layer)((it) => {
+    it.effect("lists a source file that gained code with no added or changed mutant", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, { "src/add.ts": subSource });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 1, stdout: uncoveredAdd, stderr: "" });
+      }),
+    );
+
+    it.effect("runs only the added mutant, and exits 0 when it is caught", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, {
+          "src/add.ts": subSource,
+          "mutants/add.toml": [sumMutant, namedMutant, subMutant].join("\n"),
+        });
+        const result = yield* changedIn(root);
+        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            "1 source file gained code since main; 1 mutant added or changed",
+            'mutants/add.toml:16: "sub returns the difference": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("exits 1 when an added mutant survives", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, {
+          "src/add.ts": subSource,
+          "mutants/sub.toml": sourceMutant("sub subtracts", {
+            find: "return",
+            replace: "return +",
+          }),
+        });
+        const result = yield* changedIn(root);
+        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            "1 source file gained code since main; 1 mutant added or changed",
+            'mutants/sub.toml:2: "sub subtracts": survived (every test passed)',
+            "1 mutant tested in Xs: 1 survived",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("has nothing to check when a source file gains only ignored or blank lines", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, { "src/add.ts": `${addSource}\n  // note\n` });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("has nothing to check when a source file only loses code", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, { "src/one.ts": "export const one = 1;\n" });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("compares with the merge base, so later commits on the base do not count", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* git(root, "checkout", "-q", "main");
+        yield* commitTree(root, { "src/one.ts": "export const one = 1;\n" });
+        yield* git(root, "checkout", "-q", "feature");
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("compares a renamed source file with its old path", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* git(root, "mv", "src/one.ts", "src/uno.ts");
+        yield* git(root, "commit", "-qm", "rename");
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("runs an existing mutant again when its replace changes, and no other", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, {
+          "mutants/add.toml": [sumMutant.replace("a * b", "a / b"), namedMutant].join("\n"),
+        });
+        const result = yield* changedIn(root);
+        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            "0 source files gained code since main; 1 mutant added or changed",
+            'mutants/add.toml:2: "add returns the sum": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect(
+      "gives the same result for uncommitted changes, untracked files included, and says so",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          const change = {
+            "src/add.ts": subSource,
+            "src/mul.ts": "export const mul = (a: number, b: number) => a * b;\n",
+            "mutants/mul.toml": sourceMutant("mul multiplies", {
+              file: "src/mul.ts",
+              find: "a * b",
+              replace: "a / b",
+            }),
+          };
+          const expected = (note: (of: string) => string) =>
+            lines(
+              "src/add.ts: gained code, and no added or changed mutant names it as its file",
+              `2 source files gained code since main, 1 with no added or changed mutant; 1 mutant added or changed${note("comparison")}`,
+              'mutants/mul.toml:2: "mul multiplies": caught (assertion)',
+              `1 mutant tested in Xs: 1 caught${note("run")}`,
+            );
+          yield* writeTree(root, change);
+          const uncommitted = yield* changedIn(root);
+          yield* commitTree(root, change);
+          const committed = yield* changedIn(root);
+          expect(
+            [uncommitted, committed].map(({ code, stdout }) => [code, timeless(stdout)]),
+          ).toStrictEqual([
+            [
+              1,
+              expected(
+                (of) => `; the working tree has uncommitted changes, and the ${of} included them`,
+              ),
+            ],
+            [1, expected(() => "")],
+          ]);
+        }),
+    );
+
+    it.effect("never counts catalogs, harness tests or excluded files as source", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo({
+          ...base,
+          "catchwire.toml": changedConfig(
+            'source = ["src/**/*.ts", "checks/**", "mutants/**"]\nexclude = ["src/gen/**"]',
+          ),
+        });
+        yield* commitTree(root, {
+          "checks/add.txt": "add\nmore\n",
+          "src/gen/table.ts": "export const table = [1, 2];\n",
+          "mutants/add.toml": [sumMutant, namedMutant, subMutant].join("\n"),
+          "src/add.ts": `${addSource}export const sub = (a: number, b: number) => a - b;\n`,
+        });
+        const result = yield* changedIn(root);
+        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            "1 source file gained code since main; 1 mutant added or changed",
+            'mutants/add.toml:16: "sub returns the difference": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("checks only added or changed mutants without a [changed] table", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo({ ...base, "catchwire.toml": fakeConfig() });
+        yield* commitTree(root, { "src/add.ts": subSource });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+        yield* commitTree(root, { "mutants/sub.toml": subMutant });
+        const result = yield* changedIn(root);
+        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            "0 source files gained code since main; 1 mutant added or changed",
+            'mutants/sub.toml:2: "sub returns the difference": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("exits 2 on a base git cannot find or an ignore pattern that is not a regex", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        const unknown = yield* changedIn(root, "nope");
+        expect(unknown).toMatchObject({ code: 2, stdout: "" });
+        expect(unknown.stderr).toMatch(
+          /^catchwire: git merge-base nope HEAD failed: fatal: .+\n$/u,
+        );
+        yield* commitTree(root, {
+          "catchwire.toml": changedConfig("source = [\"src/**/*.ts\"]\nignore = ['(']"),
+        });
+        const invalid = yield* changedIn(root);
+        expect(invalid).toMatchObject({ code: 2, stdout: "" });
+        expect(invalid.stderr).toMatch(
+          /^catchwire\.toml:9: "changed\.ignore\[0\]": "\(": Invalid regular expression\b.*\n$/u,
+        );
+      }),
+    );
+  });
+});

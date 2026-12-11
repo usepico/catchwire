@@ -13,3 +13,7 @@ command = [
   "vitest",
   "run",
 ]
+
+[changed]
+source = ["packages/*/src/**/*.ts", "scripts/*.ts"]
+ignore = ['^\s*//', '^\s*/?\*', '^\s*import\b', '^\s*export (\*|\{[^}]*\}) from\b', '^\s*\} from\b']

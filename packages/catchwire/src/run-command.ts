@@ -27,7 +27,14 @@ import {
   unsolicitedLine,
   verdictLines,
 } from "./run-report.ts";
-import { catalogFilter, parseShard, plannedMutants, type Shard, shardOf } from "./selection.ts";
+import {
+  catalogFilter,
+  parseShard,
+  type Planned,
+  plannedMutants,
+  type Shard,
+  shardOf,
+} from "./selection.ts";
 import type { LineOf } from "./toml-document.ts";
 import type { Verdict } from "./verdict.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
@@ -64,7 +71,7 @@ const runInCopy = (
   config: RepoConfig,
   lineOf: LineOf,
   options: {
-    readonly selects: (catalog: string) => boolean;
+    readonly selects: (planned: Planned) => boolean;
     readonly shard: Option.Option<Shard>;
     readonly started: number;
     readonly dirty: boolean;
@@ -74,11 +81,7 @@ const runInCopy = (
     const checked = yield* checkRepo(copy, config, lineOf);
     if (checked.problems.length > 0) return yield* reportProblems(checked);
     const specs = harnessSpecs(config);
-    const all = assigned(
-      config,
-      specs,
-      plannedMutants(checked.catalogs).filter(({ catalog }) => options.selects(catalog)),
-    );
+    const all = assigned(config, specs, plannedMutants(checked.catalogs).filter(options.selects));
     const selected = Option.match(options.shard, {
       onNone: () => all,
       onSome: (shard) => shardOf(all, catcherKey, shard),
@@ -120,6 +123,19 @@ const runInCopy = (
       return yield* new RunFailed();
   }).pipe(Effect.scoped);
 
+export const runMutants = (
+  config: RepoConfig,
+  lineOf: LineOf,
+  options: Parameters<typeof runInCopy>[3],
+) =>
+  Effect.gen(function* () {
+    const directory = yield* copyDirectory;
+    yield* closeStaleCopies(directory).pipe(
+      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
+    );
+    yield* withRepoCopy(config, directory, (copy) => runInCopy(copy, config, lineOf, options));
+  });
+
 const run = (options: {
   readonly paths: ReadonlyArray<string>;
   readonly shard: Option.Option<Shard>;
@@ -132,19 +148,13 @@ const run = (options: {
       (yield* catalogPaths(".", config.catalogs, lineOf)).paths,
     );
     if (Result.isFailure(selects)) return yield* selects.failure;
-    const dirty = yield* hasUncommittedChanges;
-    const directory = yield* copyDirectory;
-    yield* closeStaleCopies(directory).pipe(
-      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
-    );
-    yield* withRepoCopy(config, directory, (copy) =>
-      runInCopy(copy, config, lineOf, {
-        selects: selects.success,
-        shard: options.shard,
-        started,
-        dirty,
-      }),
-    );
+    const inCatalogs = selects.success;
+    yield* runMutants(config, lineOf, {
+      selects: ({ catalog }) => inCatalogs(catalog),
+      shard: options.shard,
+      started,
+      dirty: yield* hasUncommittedChanges,
+    });
   });
 
 export const runCommand = Command.make(
