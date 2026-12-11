@@ -1,0 +1,16 @@
+{
+  "name": "@usepico/catchwire",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Hand-written mutation testing: each mutant names a behavior and the test that must catch it.",
+  "license": "MIT",
+  "bin": {
+    "catchwire": "./src/main.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:",
+    "toml-eslint-parser": "catalog:"
+  }
+}
