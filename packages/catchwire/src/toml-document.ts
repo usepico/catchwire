@@ -1,3 +1,4 @@
+import * as Toml from "effect/encoding/Toml";
 import * as Result from "effect/Result";
 import { type AST, ParseError, parseTOML } from "toml-eslint-parser";
 
@@ -10,30 +11,10 @@ export interface TomlDocument {
   readonly lineOf: LineOf;
 }
 
-type Table = Record<string, unknown>;
-
-const newTable = (): Table => Object.create(null);
-
-const isTable = (value: unknown): value is Table =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const child = (at: unknown, key: string | number, next: unknown): unknown => {
-  if (Array.isArray(at) && typeof key === "number") return (at[key] ??= newTable());
-  if (!isTable(at) || typeof key !== "string") return undefined;
-  if (!Object.hasOwn(at, key)) at[key] = typeof next === "number" ? [] : newTable();
-  return at[key];
-};
-
-const tableAt = (root: Table, path: KeyPath): Table => {
-  const table = path.reduce<unknown>((at, key, index) => child(at, key, path[index + 1]), root);
-  if (isTable(table)) return table;
-  throw new Error(`toml-eslint-parser accepted a table at ${JSON.stringify(path)} over a value`);
-};
-
 const keyName = (key: AST.TOMLBare | AST.TOMLQuoted): string =>
   key.type === "TOMLBare" ? key.name : key.value;
 
-const document = (program: AST.TOMLProgram): TomlDocument => {
+const keyLines = (program: AST.TOMLProgram): ReadonlyMap<string, number> => {
   const lines = new Map<string, number>();
   const mark = (path: KeyPath, line: number) => {
     for (let length = 1; length <= path.length; length++) {
@@ -41,61 +22,51 @@ const document = (program: AST.TOMLProgram): TomlDocument => {
       if (!lines.has(key)) lines.set(key, line);
     }
   };
-
-  const valueOf = (node: AST.TOMLContentNode, path: KeyPath): unknown => {
-    switch (node.type) {
-      case "TOMLValue":
-        return node.value;
-      case "TOMLArray":
-        return node.elements.map((element, index) => {
-          mark([...path, index], element.loc.start.line);
-          return valueOf(element, [...path, index]);
-        });
-      case "TOMLInlineTable": {
-        const table = newTable();
-        for (const keyValue of node.body) assign(table, path, keyValue);
-        return table;
-      }
-    }
+  const markValue = (node: AST.TOMLContentNode, path: KeyPath) => {
+    if (node.type === "TOMLArray")
+      node.elements.forEach((element, index) => {
+        mark([...path, index], element.loc.start.line);
+        markValue(element, [...path, index]);
+      });
+    if (node.type === "TOMLInlineTable") for (const keyValue of node.body) markKey(path, keyValue);
   };
-
-  const assign = (table: Table, base: KeyPath, { key, value, loc }: AST.TOMLKeyValue) => {
-    const names = key.keys.map(keyName);
-    const path = [...base, ...names];
+  const markKey = (base: KeyPath, { key, value, loc }: AST.TOMLKeyValue) => {
+    const path = [...base, ...key.keys.map(keyName)];
     mark(path, loc.start.line);
-    const [last = "", ...parents] = names.toReversed();
-    tableAt(table, parents.toReversed())[last] = valueOf(value, path);
+    markValue(value, path);
   };
-
-  const root = newTable();
   for (const node of program.body[0].body)
-    if (node.type === "TOMLKeyValue") assign(root, [], node);
+    if (node.type === "TOMLKeyValue") markKey([], node);
     else {
       mark(node.resolvedKey, node.loc.start.line);
-      const table = tableAt(root, node.resolvedKey);
-      for (const keyValue of node.body) assign(table, node.resolvedKey, keyValue);
+      for (const keyValue of node.body) markKey(node.resolvedKey, keyValue);
     }
-
-  return {
-    value: root,
-    lineOf: (path) => {
-      for (let length = path.length; length > 0; length--) {
-        const line = lines.get(JSON.stringify(path.slice(0, length)));
-        if (line !== undefined) return line;
-      }
-      return undefined;
-    },
-  };
+  return lines;
 };
 
-export const parseToml = (text: string): Result.Result<TomlDocument, string> => {
+const parseLines = (text: string): ReadonlyMap<string, number> => {
   try {
-    return Result.succeed(document(parseTOML(text)));
+    return keyLines(parseTOML(text));
   } catch (error) {
-    if (error instanceof ParseError)
-      return Result.fail(
-        `${error.message} at line ${error.lineNumber}, column ${error.column + 1}`,
-      );
+    if (error instanceof ParseError) return new Map();
     throw error;
   }
 };
+
+const linesOf = (text: string): LineOf => {
+  let lines: ReadonlyMap<string, number> | undefined;
+  return (path) => {
+    lines ??= parseLines(text);
+    for (let length = path.length; length > 0; length--) {
+      const line = lines.get(JSON.stringify(path.slice(0, length)));
+      if (line !== undefined) return line;
+    }
+    return undefined;
+  };
+};
+
+export const parseToml = (text: string): Result.Result<TomlDocument, string> =>
+  Result.mapBoth(Toml.parse(text), {
+    onSuccess: (value) => ({ value, lineOf: linesOf(text) }),
+    onFailure: (error) => error.message,
+  });

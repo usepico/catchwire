@@ -95,14 +95,19 @@ The schema is `CatalogMutant` in [`packages/catchwire/src/mutant.ts`](../package
 read by `parseCatalog` in [`packages/catchwire/src/catalog.ts`](../packages/catchwire/src/catalog.ts).
 Unknown keys are errors here too.
 
-catchwire parses both TOML files with `toml-eslint-parser`, behind `parseToml` in
-[`packages/catchwire/src/toml-document.ts`](../packages/catchwire/src/toml-document.ts). Of the
-parsers tried, it is the only one that keeps a position for every key: `effect/encoding/Toml`,
-`Bun.TOML.parse` and `smol-toml` return values without positions. `parseToml` builds the value from
-the parser's syntax tree into tables without a prototype, rather than calling the package's
-`getStaticTOMLValue`, which writes the keys of a table named `__proto__` into `Object.prototype`:
-the key would vanish from the catalog, and every object in the process would gain its keys. On
-pico's 76 catalogs `parseToml` returns the same values as `effect/encoding/Toml`.
+catchwire reads each TOML file twice, behind `parseToml` in
+[`packages/catchwire/src/toml-document.ts`](../packages/catchwire/src/toml-document.ts).
+`effect/encoding/Toml` decides whether the file is valid TOML and what its values are; its error is
+the whole-file "not valid TOML" problem. `toml-eslint-parser` supplies only line numbers: from its
+syntax tree `parseToml` maps each key path to the line of its key, and only when a problem needs a
+line. Of the parsers tried, `toml-eslint-parser` is the only one that keeps a position for every
+key; `effect/encoding/Toml`, `Bun.TOML.parse` and `smol-toml` return values without positions.
+Its values are not used, because they differ from `effect/encoding/Toml`'s in ways that break
+catalogs: it turns CRLF inside a multiline string into LF, so a find copied from a CRLF file matches
+nothing; it accepts a lone carriage return and integers beyond 64 bits; it returns local dates and
+times as `Date` objects instead of the text written; and its `getStaticTOMLValue` writes the keys of
+a table named `__proto__` into `Object.prototype`. If `toml-eslint-parser` rejects a file that
+`effect/encoding/Toml` accepts, the file's problems print without a line number.
 
 Catalogs are data rather than code, so `catchwire diff` can read an old catalog with
 `git show base:path`, and repos in any language can write them.
