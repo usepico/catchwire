@@ -61,6 +61,17 @@ describe("catchwire check: diagnostic catchers", () => {
       }),
     );
 
+    it.effect("reads the pinned lines of a test file that no mutant edits", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...repo(`{ test = "src/use.ts", harness = "typecheck", lines = ['label("b");'] }`),
+            "src/use.ts": 'import { label } from "./kind.ts";\n\nlabel("b");\n',
+          }),
+        ).toStrictEqual({ code: 0, stdout: "1 mutant in 1 catalog checks out\n", stderr: "" });
+      }),
+    );
+
     it.effect("matches pinned lines in a file with CRLF line endings", () =>
       Effect.gen(function* () {
         expect(

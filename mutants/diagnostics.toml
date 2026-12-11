@@ -150,7 +150,7 @@ id = "check reads the test file of a catcher that pins lines"
 file = "packages/catchwire/src/repo-check.ts"
 find = '...("lines" in catcher && catcher.lines.length > 0 ? [catcher.test] : []),'
 replace = "...[],"
-catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "accepts pinned lines that each equal exactly one line of the test file" }
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "reads the pinned lines of a test file that no mutant edits" }
 
 [[mutant]]
 id = "a run that stops on a failed baseline prints the first diagnostic of each catcher"

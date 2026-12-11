@@ -674,7 +674,8 @@ shipyard config.
 - `bun run test:all`: vitest with `@effect/vitest`.
 - `bun run catchwire run`: catchwire runs its own catalog,
   [`mutants/*.toml`](../mutants), named by [`catchwire.toml`](../catchwire.toml), with the
-  catchwire and the harness of the checkout it runs in.
+  catchwire and the harness of the checkout it runs in. Its `typecheck` harness runs
+  `catchwire-command tsc -- bun run typecheck` for the mutants whose catcher is the type check.
 
 [`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these five commands for shipyard; the
 last is its `mutate` command.
