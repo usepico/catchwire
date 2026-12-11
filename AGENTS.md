@@ -91,6 +91,7 @@ Use these names in code, help text, docs, and PRs.
   paths it runs.
 - **Verdict**: what catchwire concludes for one mutant from the catcher's baseline run and its run
   with the mutant applied: caught, survived, broken, or empty.
+- **Copy**: the copy of the repo a run mutates; catchwire never writes the working tree.
 
 ## Tests
 
@@ -103,8 +104,11 @@ Shipyard runs the tests declared in `.shipyard/tests.toml`. `shipyard_plan {chec
 what the committed HEAD selects. `shipyard_test {repo: "catchwire", head}` tests a pushed head;
 `wait` on the job it returns.
 
-Once `catchwire run` exists, a PR that adds or changes a behavior adds a mutant for it to
-catchwire's own catalog, and the test that pins the behavior catches it.
+A PR that adds or changes a behavior adds a mutant for it to catchwire's own catalog
+(`mutants/*.toml`), and the test that pins the behavior catches it. `bun run catchwire changed
+origin/main` fails when a source file gained code and no added or changed mutant points at that
+file, and it runs every added or changed mutant; a PR that changes source code shows its output in
+the PR body. Reviewers check that each new behavior has its own mutant.
 
 ## Pull requests
 

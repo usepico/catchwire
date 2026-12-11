@@ -19,7 +19,7 @@ protocol package, and never on each other.
 
 | Package                    | npm name                                              | State                                                                                                |
 | -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check` and `run` exist                                                            |
+| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check`, `run` and `changed` exist                                                 |
 | `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]                           |
 | `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report; presets: `vitest`, `nextest` |
 | `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency                          |
@@ -71,15 +71,23 @@ timeout = 120 # optional: seconds to wait for a handshake or a reply before stop
 [copy] # optional: how `run` opens and closes its copy of the repo; without it, catchwire uses cp
 open = ["ovnfs", "new", "--name", "{name}"] # runs in the repo root and prints the copy's path
 close = ["ovnfs", "rm", "{name}"]
+
+[changed] # optional: what `changed` counts as source code
+source = ["src/**/*.ts"] # the source files
+exclude = ["src/generated/**"] # optional: files the source globs match that are not source
+ignore = ['^\s*//', '^\s*import\s'] # optional: added lines that match one of these are not code
 ```
 
 The schema is `RepoConfig` in
 [`packages/catchwire/src/repo-config.ts`](../packages/catchwire/src/repo-config.ts). `catalogs`,
-`tests`, `command`, `open` and `close` are non-empty lists of non-empty strings, and `timeout` is a
-number of seconds of at least 0.001, 120 when it is left out. An unknown key is an error, so a typo
-fails instead of being ignored. `check` validates `command` only as such a list; `run` spawns it, as
+`tests`, `command`, `open`, `close`, `source` and `exclude` are non-empty lists of non-empty
+strings, and `timeout` is a number of seconds of at least 0.001, 120 when it is left out. `ignore`
+is a list of JavaScript regular expressions, compiled with the `u` flag; one that does not compile
+is a `catchwire.toml` problem. An unknown key is an error, so a typo fails instead of being
+ignored. `check` validates `command` only as such a list; `run` spawns it, as
 [Harness protocol](#harness-protocol) describes. `{name}` in `open` and `close` stands for the
-copy's name; [Copies](#copies) describes both commands.
+copy's name; [Copies](#copies) describes both commands, and
+[`catchwire changed`](#catchwire-changed) the `[changed]` keys.
 
 Globs follow `effect/Glob`: `*` stays within one path segment, `**` matches any number of
 segments, `{a,b}` picks alternatives, and wildcards skip names that start with `.`. A catalog glob
@@ -124,8 +132,8 @@ times as `Date` objects instead of the text written; and its `getStaticTOMLValue
 a table named `__proto__` into `Object.prototype`. If `toml-eslint-parser` rejects a file that
 `effect/encoding/Toml` accepts, the file's problems print without a line number.
 
-Catalogs are data rather than code, so `catchwire diff` can read an old catalog with
-`git show base:path`, and repos in any language can write them.
+Catalogs are data rather than code, so `catchwire changed` reads a catalog at the base with
+`git cat-file blob <base>:<path>` without running it, and repos in any language can write them.
 
 catchwire has no "area" concept. `run` selects mutants by the path of their catalog, and
 `--shard i/n` splits a run across machines; see [`catchwire run`](#catchwire-run).
@@ -328,6 +336,57 @@ and a run that would have exited 0 exits 2. The ledger is in
 [`copy-ledger.ts`](../packages/catchwire/src/copy-ledger.ts), and the copies in
 [`repo-copy.ts`](../packages/catchwire/src/repo-copy.ts).
 
+## `catchwire changed`
+
+`changed <base>` is the check a repo runs on each pull request: every source file that gained code
+needs an added or changed mutant whose `file` is that source file, and every added or changed
+mutant must be caught. It prints the source files that have no such mutant, a summary, and then
+runs the added and changed mutants exactly as [`catchwire run`](#catchwire-run) does, with the
+same copy, harnesses, verdict lines and run summary. The command is in
+[`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
+in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts), and the git reads are in
+[`git-change.ts`](../packages/catchwire/src/git-change.ts). The rules are ported from pico's
+`scripts/mutate-changed.ts`.
+
+```text
+$ catchwire changed origin/main
+src/add.ts: gained code, and no added or changed mutant names it as its file
+2 source files gained code since origin/main, 1 with no added or changed mutant; 1 mutant added or changed
+mutants/sub.toml:2: "sub returns the difference": caught (assertion)
+1 mutant tested in 0.2s: 1 caught
+$ echo $?
+1
+```
+
+- The base is the merge base of `<base>` and `HEAD`, so commits that landed on the base branch
+  after the branch point do not count. catchwire compares the base's tree with the working tree,
+  the tree `run` tests: uncommitted changes and untracked files that git does not ignore count,
+  and the summaries then end with a note that says so. A renamed file is compared with its old
+  path; an untracked file counts as new, so every line of it is added.
+- A file is source when one of the `[changed]` `source` globs matches it and no `exclude` glob, no
+  catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
+  and `changed` checks only the added and changed mutants.
+- A source file gained code when one of its added lines is not blank and matches none of the
+  `ignore` regular expressions. catchwire reads lines and knows no language: a repo quiets its
+  comments and imports with `ignore` patterns such as `^\s*//`. A line inside a multi-line
+  comment or import list that no pattern matches counts as code; pico's tool parses TypeScript
+  for this, and on 12 pico merges the line rule disagreed with the parser only on such lines.
+- A mutant is added or changed when its catalog at the base, read with `git cat-file`, holds no
+  equal mutant at the same catalog path. Two mutants are equal when their decoded values are, so
+  `./src/add.ts` and `src/add.ts` are the same file, and a mutant whose `replace` changed runs again.
+  A mutant in a renamed catalog counts as added.
+
+| Exit code | Meaning                                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every source file that gained code has an added or changed mutant, and every such mutant is caught; or there is nothing to check         |
+| 1         | a source file that gained code has no added or changed mutant, or the run of the added and changed mutants exits 1 as `run` would        |
+| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run` |
+| 130       | the run was interrupted                                                                                                                  |
+
+When no source file gained code and no mutant was added or changed, `changed` prints `no source file
+gained code since <base> and no mutant was added or changed, so there is nothing to check` and
+exits 0.
+
 ## Harness protocol
 
 A harness is an executable that runs catchers for one test framework. The core spawns it in the
@@ -499,7 +558,7 @@ shipyard config.
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                                                 |
 | 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, catchwire's own catalog of the behaviors this PR adds, and shipyard's `mutate` command |
-| 3   | `catchwire changed <base>`, and catalog entries for the behaviors of `check`                                                                                          |
+| 3   | `catchwire changed <base>`, its `[changed]` table, and catalog entries for the behaviors of `check` and `changed`                                                     |
 | 4   | compile-diagnostic catchers                                                                                                                                           |
 | 5   | one source copy per worker in parallel, and `--json` results                                                                                                          |
 | 6   | the persistent vitest harness                                                                                                                                         |

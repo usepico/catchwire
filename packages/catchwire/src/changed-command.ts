@@ -87,6 +87,6 @@ export const changedCommand = Command.make(
   changed,
 ).pipe(
   Command.withDescription(
-    `Check the change since the merge base of <base> and HEAD, uncommitted files included: each source file ([changed] in ${configFile}) that gained code needs an added or changed mutant whose file it is, and every added or changed mutant runs as in catchwire run.`,
+    `Check the change since the merge base of <base> and HEAD, uncommitted files included: each source file that gained code ([changed] in ${configFile}) needs an added or changed mutant, and those mutants run as in catchwire run.`,
   ),
 );

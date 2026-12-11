@@ -202,7 +202,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
       Effect.gen(function* () {
         const result = yield* catchwire(yield* exampleRepo({}), "--help");
         expect(result.code).toBe(0);
-        expect(result.stdout).toMatch(/^SUBCOMMANDS\n {2}check {4}Check catchwire\.toml/mu);
+        expect(result.stdout).toMatch(/^SUBCOMMANDS\n {2}check +Check catchwire\.toml/mu);
       }),
     );
   });

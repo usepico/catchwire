@@ -5,6 +5,7 @@ Hand-written mutation testing: each mutant names a behavior and the test that mu
 ```sh
 catchwire check   # validate catchwire.toml and every catalog it names, without running a test
 catchwire run     # run every mutant in a copy of the repo and print whether its test caught it
+catchwire changed origin/main # require a mutant for each source file that gained code, and run the added and changed mutants
 ```
 
 Each problem names the catalog line it is about:
