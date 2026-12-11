@@ -100,6 +100,28 @@ describe("catchwire run: the working tree", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
+    live("leaves alone the copy of a run that is still going", () =>
+      Effect.gen(function* () {
+        const pids = `${yield* scratchDirectory}/pids`;
+        const tmp = yield* scratchDirectory;
+        const handle = yield* startCatchwire(
+          { cwd: yield* exampleRepo(hangingRepo(pids)), env: { TMPDIR: tmp } },
+          ["run"],
+        );
+        yield* waitForPids(pids, 2);
+        const going = yield* leftovers(tmp);
+        expect(going).toHaveLength(2);
+        const other = yield* exampleRepo(
+          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+        );
+        const next = yield* catchwireIn({ cwd: other, env: { TMPDIR: tmp } }, ["run"]);
+        expect(next).toMatchObject({ code: 0, stderr: "" });
+        expect(yield* leftovers(tmp)).toStrictEqual(going);
+        yield* handle.kill({ killSignal: "SIGINT" });
+        expect((yield* outputOf(handle)).code).toBe(130);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
     live("removes the copy a killed run left behind on the next run", () =>
       Effect.gen(function* () {
         const pids = `${yield* scratchDirectory}/pids`;

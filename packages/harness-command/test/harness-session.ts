@@ -65,3 +65,15 @@ export const harness = (cwd: string, args: ReadonlyArray<string> = ["vitest"]) =
       }),
     };
   });
+
+export const running = (pids: ReadonlyArray<number>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const alive: number[] = [];
+    for (const pid of pids) {
+      const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-p", String(pid)]));
+      yield* Stream.runDrain(handle.stdout);
+      if (Number(yield* handle.exitCode) === 0) alive.push(pid);
+    }
+    return alive;
+  }).pipe(Effect.scoped);

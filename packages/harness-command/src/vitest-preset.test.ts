@@ -1,7 +1,9 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { harness, parsed, request, vitestRepo } from "../test/harness-session.ts";
+import * as FileSystem from "effect/FileSystem";
+import { harness, parsed, request, running, vitestRepo } from "../test/harness-session.ts";
 
 const tests = `import { describe, expect, test } from "vitest";
 
@@ -18,6 +20,8 @@ describe("group", () => {
   test("inner", () => expect(1).toBe(1));
 });
 `;
+
+const timeoutForVitestRuns = 30_000;
 
 const ask = (cwd: string, titles: ReadonlyArray<string>, args?: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -62,67 +66,116 @@ describe("catchwire-command vitest", () => {
           for (const reply of result.replies)
             expect(reply).toHaveProperty("ms", expect.any(Number));
         }),
+      timeoutForVitestRuns,
     );
 
-    it.effect("matches the title literally, as a part of the test's full name", () =>
-      Effect.gen(function* () {
-        const root = yield* vitestRepo({ "src/math.test.ts": tests });
-        const result = yield* ask(root, ["a.b", "group > inner", "inner", "group inner"]);
-        expect(result.replies).toMatchObject([
-          { id: 1, status: "passed" },
-          { id: 2, status: "passed" },
-          { id: 3, status: "passed" },
-          { id: 4, status: "not-found" },
-        ]);
-      }),
+    it.effect(
+      "matches the title literally, as a part of the test's full name",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "src/math.test.ts": tests });
+          const result = yield* ask(root, ["a.b", "group > inner", "inner", "group inner"]);
+          expect(result.replies).toMatchObject([
+            { id: 1, status: "passed" },
+            { id: 2, status: "passed" },
+            { id: 3, status: "passed" },
+            { id: 4, status: "not-found" },
+          ]);
+        }),
+      timeoutForVitestRuns,
     );
 
-    it.effect("runs vitest with the launcher given after --", () =>
-      Effect.gen(function* () {
-        const root = yield* vitestRepo({ "src/math.test.ts": tests });
-        const launched = yield* ask(
-          root,
-          ["adds two numbers"],
-          ["vitest", "--", "bun", "--bun", "node_modules/vitest/vitest.mjs", "run"],
-        );
-        expect(launched.replies).toMatchObject([{ id: 1, status: "passed" }]);
-        const missing = yield* ask(root, ["adds two numbers"], ["vitest", "--", "false"]);
-        expect(missing.code).toBe(1);
-        expect(missing.stderr).toBe(
-          "catchwire-command: vitest exited with code 1 and wrote no JUnit report: \n",
-        );
-      }),
+    it.effect(
+      "runs vitest with the launcher given after --",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "src/math.test.ts": tests });
+          const launched = yield* ask(
+            root,
+            ["adds two numbers"],
+            ["vitest", "--", "bun", "--bun", "node_modules/vitest/vitest.mjs", "run"],
+          );
+          expect(launched.replies).toMatchObject([{ id: 1, status: "passed" }]);
+          const missing = yield* ask(root, ["adds two numbers"], ["vitest", "--", "false"]);
+          expect(missing.code).toBe(1);
+          expect(missing.stderr).toBe(
+            "catchwire-command: vitest exited with code 1 and wrote no JUnit report: \n",
+          );
+        }),
+      timeoutForVitestRuns,
     );
 
-    it.effect("exits 1 and says why when the test file does not load", () =>
-      Effect.gen(function* () {
-        const root = yield* vitestRepo({
-          "src/math.test.ts": 'throw new Error("the module fails");\n',
-        });
-        const result = yield* ask(root, ["adds two numbers"]);
-        expect(result.replies).toStrictEqual([undefined]);
-        expect(result.code).toBe(1);
-        expect(result.stderr).toBe(
-          "catchwire-command: vitest exited with code 1 and no failed test: Error: the module fails\n",
-        );
-      }),
+    it.effect(
+      "exits 1 and says why when the test file does not load",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/math.test.ts": 'throw new Error("the module fails");\n',
+          });
+          const result = yield* ask(root, ["adds two numbers"]);
+          expect(result.replies).toStrictEqual([undefined]);
+          expect(result.code).toBe(1);
+          expect(result.stderr).toBe(
+            "catchwire-command: vitest exited with code 1 and no failed test: Error: the module fails\n",
+          );
+        }),
+      timeoutForVitestRuns,
     );
 
-    it.effect("exits 1 on a line that is not a run request, and 0 when stdin closes", () =>
-      Effect.gen(function* () {
-        const root = yield* vitestRepo({ "src/math.test.ts": tests });
-        const garbled = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* harness(root);
-            yield* session.line;
-            yield* session.send("garbage");
-            return yield* session.close;
-          }),
-        );
-        expect(garbled.code).toBe(1);
-        expect(garbled.stderr).toContain("catchwire-command: not a run request: garbage: ");
-        expect(yield* ask(root, [])).toMatchObject({ replies: [], code: 0, stderr: "" });
-      }),
+    it.effect(
+      "exits 1 on a line that is not a run request, and 0 when stdin closes",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "src/math.test.ts": tests });
+          const garbled = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const session = yield* harness(root);
+              yield* session.line;
+              yield* session.send("garbage");
+              return yield* session.close;
+            }),
+          );
+          expect(garbled.code).toBe(1);
+          expect(garbled.stderr).toContain("catchwire-command: not a run request: garbage: ");
+          expect(yield* ask(root, [])).toMatchObject({ replies: [], code: 0, stderr: "" });
+        }),
+      timeoutForVitestRuns,
     );
   });
+});
+
+const waitForFile = (path: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    for (let tries = 0; tries < 200; tries++) {
+      if (yield* fs.exists(path)) return yield* fs.readFileString(path);
+      yield* Effect.sleep(Duration.millis(50));
+    }
+    return yield* Effect.die(`${path} never appeared`);
+  });
+
+describe("catchwire-command vitest, when catchwire goes away", () => {
+  it.live(
+    "stops the running test and exits when stdin closes mid-run",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* vitestRepo({
+          "src/hang.test.ts": `import { writeFileSync } from "node:fs";
+import { test } from "vitest";
+
+test("hangs", () => {
+  writeFileSync("worker.pid", String(process.pid));
+  return new Promise(() => {});
+}, 600000);
+`,
+        });
+        const session = yield* harness(root);
+        yield* session.line;
+        yield* session.send(request(1, "src/hang.test.ts", "hangs"));
+        const worker = Number(yield* waitForFile(`${root}/worker.pid`));
+        yield* session.close.pipe(Effect.timeout(Duration.seconds(10)));
+        expect(yield* running([worker])).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    timeoutForVitestRuns,
+  );
 });
