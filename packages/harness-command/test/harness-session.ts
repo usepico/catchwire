@@ -101,3 +101,34 @@ export const catchwireRun = (cwd: string, tmp: string) =>
     );
     return { code: Number(yield* handle.exitCode), stdout, stderr };
   }).pipe(Effect.scoped);
+
+const processGroups = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const handle = yield* spawner.spawn(ChildProcess.make("ps", ["-axo", "pgid=,command="]));
+  const listed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
+  yield* handle.exitCode;
+  return listed
+    .split("\n")
+    .map((line) => /^\s*(\d+) (.*)$/u.exec(line))
+    .flatMap((match) =>
+      match?.[1] === undefined ? [] : [{ pgid: Number(match[1]), command: match[2] ?? "" }],
+    );
+}).pipe(Effect.scoped);
+
+// Runs `effect` while it records the process group of every process whose command line holds
+// `marker`, and returns those groups with the processes still in them afterwards.
+export const groupsLeftBy = <A, E, R>(marker: string, effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const seen = new Set<number>();
+    const watch = yield* Effect.forever(
+      Effect.gen(function* () {
+        for (const { pgid, command } of yield* processGroups)
+          if (command.includes(marker)) seen.add(pgid);
+        yield* Effect.sleep("100 millis");
+      }),
+    ).pipe(Effect.forkScoped);
+    const result = yield* effect;
+    yield* Fiber.interrupt(watch);
+    const left = (yield* processGroups).filter(({ pgid }) => seen.has(pgid));
+    return { result, seen: [...seen], left };
+  }).pipe(Effect.scoped);

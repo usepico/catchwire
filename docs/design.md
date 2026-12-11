@@ -31,7 +31,9 @@ The core never imports a harness, and `bun run lint` holds that in two places. A
 `@usepico/catchwire-*` package other than the protocol package, or a relative path into
 `packages/harness-*`. [`scripts/check-package-deps.ts`](../scripts/check-package-deps.ts) fails a
 workspace package whose `package.json` depends on another workspace package other than the
-protocol package. JUnit parsing and each framework's quirks live in the harness packages, not in
+protocol package. It also reads every import in each package: a relative import must resolve
+inside its own package, and a workspace package may be imported only by a package that depends on
+it. JUnit parsing and each framework's quirks live in the harness packages, not in
 the core: for example, vitest exits 0 when `-t` matches no test, and only harness-command's vitest
 preset knows that.
 
@@ -283,23 +285,36 @@ that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
   `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones them on
   btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`. The system temp
   directory keeps the copy out of the repo's test and lint globs.
-- - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
-    path, then runs `close` in the repo root to remove it. A path that is empty, is not a directory,
-    or is the working tree itself stops the run with exit code 2 before any test runs. `{name}` in
-    either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder as it is,
-    uncommitted and untracked files and `node_modules` included, and it forks an ovnfs checkout in
-    place of copying it.
+- With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
+  path, then runs `close` in the repo root to remove it. A path that is empty, is not a directory,
+  or overlaps the working tree stops the run with exit code 2 before any test runs. A path
+  overlaps when, after symlinks resolve, it is the working tree, lies inside it, or contains it.
+  `{name}` in either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder
+  as it is, uncommitted and untracked files and `node_modules` included, and it forks an ovnfs
+  checkout in place of copying it.
 
 A run that is killed cannot close its copy, so each run records its copies in a ledger:
 `$TMPDIR/catchwire-copies/<name>.json`, one file per open copy, written to a temporary file and
-renamed into place. The entry is named after the copy, so it carries the run's pid, and holds the
-close command with the directory to run it in. Before it opens its own copy, a run closes the copy
-of every entry whose pid `ps` no longer finds; it never touches an entry of a live run. To close a
-dead run's copy, a run first claims the entry by renaming it to `<name>.json.closing-<pid>` with its
-own pid, so of two runs that start together only one closes it. An entry stays until its copy
-closes: a close that fails is printed, the claimed entry gets its old name back, and the next run
-tries again. When a run cannot close its own copy, it prints why and keeps the entry, and a run that
-would have exited 0 exits 2. The ledger is in
+renamed into place. The entry is named after the copy, so it carries the run's pid. It holds the
+close command with the directory to run it in, and the copy's path: the built-in copy's path from
+the start, and the path `open` printed once it returns. Before it opens its own copy, a run closes
+the copy of every entry whose pid `ps` no longer finds; it never touches an entry of a live run. To
+close a dead run's copy, a run first claims the entry by renaming it to `<name>.json.closing-<pid>`
+with its own pid, so of two runs that start together only one closes it. A claim whose pid is dead
+is claimed again.
+
+The next run settles each entry of a dead run by what it finds, wherever that run stopped:
+
+| The entry                           | The next run                                                                                                                                          |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| has a path that no longer exists    | drops the entry without running `close`                                                                                                               |
+| has a path that exists              | runs `close`; drops the entry if `close` succeeds or the path is gone after it, and otherwise prints the failure and keeps the entry for the next run |
+| has no path (`open` never returned) | runs `close`; drops the entry either way, and prints the failure once                                                                                 |
+
+A killed run can leave its `close` still running after the claim's pid has died, so a later run may
+run `close` a second time. That second `close` succeeds, or it fails and the rows above settle the
+entry on this run or the next. When a run cannot close its own copy, it prints why and keeps the entry,
+and a run that would have exited 0 exits 2. The ledger is in
 [`copy-ledger.ts`](../packages/catchwire/src/copy-ledger.ts), and the copies in
 [`repo-copy.ts`](../packages/catchwire/src/repo-copy.ts).
 
@@ -328,10 +343,10 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
 - `test` is the catcher's test path, relative to the harness's working directory. `changed` lists
   the files the mutant edited, and is `[]` on the unmutated source. `timeoutMs` is how long the
   core waits for the reply before it stops the harness, in whole milliseconds.
-- - `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
-    name contains `title`. For vitest the full name is the describe titles and the test title joined
-    as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
-    against it.
+- `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
+  name contains `title`. For vitest the full name is the describe titles and the test title joined
+  as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
+  against it.
 - `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
   `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
   carries `reason`: `assertion`, `thrown`, or `timeout` when the framework's own test timeout
@@ -343,12 +358,13 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
 - The core starts each harness in its own process group. When a reply is late, or the run is
   interrupted, it sends SIGTERM to the whole group and SIGKILL one second later. A reply that is
   not a reply, or one to another `id`, breaks the harness the same way. At the end of a run the
-  core closes stdin; a harness exits at the end of its stdin, and the core kills the group after
-  one second. The core closes stdin only between requests, so a harness may stop a running test
-  when its stdin closes.
+  core closes stdin, and a harness exits at the end of its stdin. The core waits one second for
+  the harness to exit, reads what it still writes for at most one second more, then kills the
+  group. The core closes stdin only between requests, so a harness may stop a running test when
+  its stdin closes.
 - A line the harness writes when no request waits for a reply breaks the protocol. Before the next
-  request, the core stops the harness and the run that needed it is broken; after the last reply,
-  the core prints the line and the run exits 1.
+  request, the core stops the harness and the run that needed it is broken. After the last reply,
+  the core prints the first such line with the count of them, and the run exits 1.
 
 ### `catchwire-command`
 

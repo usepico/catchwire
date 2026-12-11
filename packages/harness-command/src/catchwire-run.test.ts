@@ -2,7 +2,8 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { catchwireRun, harnessCommand, vitestRepo } from "../test/harness-session.ts";
+import * as Path from "effect/Path";
+import { catchwireRun, groupsLeftBy, harnessCommand, vitestRepo } from "../test/harness-session.ts";
 
 const toml = (values: ReadonlyArray<string>): string =>
   `[${values.map((value) => JSON.stringify(value)).join(", ")}]`;
@@ -72,6 +73,8 @@ const run = (files: Readonly<Record<string, string>>) =>
 
 const timeoutForVitestRuns = 60_000;
 
+const live = it.live;
+
 describe("catchwire run with catchwire-command vitest", () => {
   it.layer(BunServices.layer)((it) => {
     it.effect(
@@ -138,6 +141,53 @@ test("axb", () => expect(y).toBe(1));
             ].join("\n"),
           });
         }),
+      timeoutForVitestRuns,
+    );
+
+    live(
+      "stops a catcher that runs past the harness's timeout, and leaves no process behind",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* vitestRepo({
+            "catchwire.toml": config.replace(
+              'tests = ["src/*.test.ts"]',
+              'tests = ["src/*.test.ts"]\ntimeout = 3',
+            ),
+            "src/loop.ts": "export const looping = (): boolean => false;\n",
+            "src/loop.test.ts": `import { expect, test } from "vitest";
+import { looping } from "./loop.ts";
+
+test("stops looping", () => {
+  while (looping());
+  expect(looping()).toBe(false);
+});
+`,
+            "mutants/loop.toml": mutant("looping stops", {
+              file: "src/loop.ts",
+              find: "=> false",
+              replace: "=> true",
+              test: "src/loop.test.ts",
+              title: "stops looping",
+            }),
+          });
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-tmp-" });
+          const { result, seen, left } = yield* groupsLeftBy(
+            `${path.basename(tmp)}/catchwire-`,
+            catchwireRun(root, tmp),
+          );
+          expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+            code: 1,
+            stdout: [
+              'mutants/loop.toml:2: "looping stops": broken (the harness sent no reply within 3s, so catchwire stopped it)',
+              "1 mutant tested in Xs: 1 broken",
+              "",
+            ].join("\n"),
+          });
+          expect(seen.length).toBeGreaterThan(0);
+          expect(left).toStrictEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
       timeoutForVitestRuns,
     );
   });
