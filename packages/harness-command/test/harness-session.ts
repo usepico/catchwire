@@ -1,0 +1,67 @@
+import { RunRequestLine } from "@usepico/catchwire-protocol";
+import type * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+const main = `${import.meta.dirname}/../src/main.ts`;
+const workspaceModules = `${import.meta.dirname}/../../../node_modules`;
+
+export const vitestRepo = (files: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-command-example-" }),
+    );
+    yield* fs.symlink(path.resolve(workspaceModules), path.join(root, "node_modules"));
+    for (const [file, text] of Object.entries({ "package.json": '{"type":"module"}', ...files })) {
+      yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
+      yield* fs.writeFileString(path.join(root, file), text);
+    }
+    return root;
+  });
+
+const encodeRequest = Schema.encodeSync(RunRequestLine);
+const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+
+export const request = (id: number, test: string, title: string): string =>
+  encodeRequest({ id, run: { test, title, changed: [], timeoutMs: 60000 } });
+
+export const parsed = (line: string | undefined): unknown =>
+  line === undefined ? undefined : decodeJson(line);
+
+// Starts catchwire-command in `cwd` and keeps its stdin open until `close`, as catchwire does.
+export const harness = (cwd: string, args: ReadonlyArray<string> = ["vitest"]) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const stdin = yield* Queue.unbounded<string, Cause.Done>();
+    const lines = yield* Queue.unbounded<string, Cause.Done | PlatformError.PlatformError>();
+    const handle = yield* spawner.spawn(
+      ChildProcess.make("bun", [main, ...args], {
+        cwd,
+        stdin: Stream.encodeText(Stream.fromQueue(stdin)),
+      }),
+    );
+    yield* Stream.runIntoQueue(Stream.splitLines(Stream.decodeText(handle.stdout)), lines).pipe(
+      Effect.forkScoped,
+    );
+    const stderr = yield* Stream.mkString(Stream.decodeText(handle.stderr)).pipe(Effect.forkScoped);
+    const line = Queue.take(lines).pipe(Effect.orElseSucceed(() => undefined));
+    return {
+      line,
+      send: (text: string) => Queue.offer(stdin, `${text}\n`),
+      close: Effect.gen(function* () {
+        yield* Queue.end(stdin);
+        const code = Number(yield* handle.exitCode);
+        return { code, stderr: yield* Fiber.join(stderr) };
+      }),
+    };
+  });

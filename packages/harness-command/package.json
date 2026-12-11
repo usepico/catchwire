@@ -1,0 +1,16 @@
+{
+  "name": "@usepico/catchwire-command",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A catchwire harness that runs one test per request through a command and reads its JUnit report.",
+  "license": "MIT",
+  "bin": {
+    "catchwire-command": "./src/main.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "@usepico/catchwire-protocol": "workspace:*",
+    "effect": "catalog:"
+  }
+}

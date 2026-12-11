@@ -1,0 +1,91 @@
+import type { FailureReason, RunRequest } from "@usepico/catchwire-protocol";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Stream from "effect/Stream";
+import { type TestCase, testCases } from "./junit-report.ts";
+import { CannotRun, type Outcome } from "./serve.ts";
+
+export const defaultLauncher = ["vitest", "run"] as const;
+
+const literalPattern = (title: string): string => title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+const reasonOf = (type: string): FailureReason =>
+  type === "AssertionError"
+    ? "assertion"
+    : type === "TestTimeoutError" || type === "HookTimeoutError"
+      ? "timeout"
+      : "thrown";
+
+const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
+
+// vitest writes a test file that fails to load as a testcase named after the file.
+const isLoadError = ({ classname, name }: TestCase): boolean => name === classname;
+
+export const outcomeOf = (
+  cases: ReadonlyArray<TestCase>,
+  run: { readonly title: string; readonly code: number; readonly output: string },
+): Outcome | CannotRun => {
+  const tests = cases.filter((test) => !isLoadError(test));
+  const failure = tests.find(({ failure }) => failure !== undefined)?.failure;
+  if (failure !== undefined) return { status: "failed", reason: reasonOf(failure.type) };
+  // vitest exits 0 when the title matches no test, so only the report tells passed from not run.
+  if (run.code !== 0) {
+    const loadError = cases.find(isLoadError)?.failure;
+    return new CannotRun({
+      message: `vitest exited with code ${run.code} and no failed test: ${loadError === undefined ? tail(run.output) : `${loadError.type}: ${loadError.message}`}`,
+    });
+  }
+  if (tests.some(({ skipped }) => !skipped)) return { status: "passed" };
+  return { status: tests.some(({ name }) => name.includes(run.title)) ? "skipped" : "not-found" };
+};
+
+export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["run"]) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const searchPath = yield* Config.String("PATH").pipe(Config.withDefault(""));
+    const cwd = path.resolve(".");
+    const report = path.join(
+      yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-command-" }),
+      "junit.xml",
+    );
+    const [command = defaultLauncher[0], ...args] = launcher;
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(
+        command,
+        [
+          ...args,
+          path.join(cwd, run.test),
+          `--testNamePattern=${literalPattern(run.title)}`,
+          "--reporter=junit",
+          `--outputFile.junit=${report}`,
+        ],
+        {
+          extendEnv: true,
+          env: { PATH: `${path.join(cwd, "node_modules", ".bin")}:${searchPath}` },
+          detached: false,
+        },
+      ),
+    );
+    const [output, code] = yield* Effect.all(
+      [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
+      { concurrency: 2 },
+    );
+    const xml = yield* fs.readFileString(report).pipe(Effect.option);
+    if (xml._tag === "None")
+      return yield* new CannotRun({
+        message: `vitest exited with code ${code} and wrote no JUnit report: ${tail(output)}`,
+      });
+    const outcome = outcomeOf(testCases(xml.value), { title: run.title, code, output });
+    return outcome instanceof CannotRun ? yield* outcome : outcome;
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((error) =>
+      error instanceof CannotRun ? error : new CannotRun({ message: error.message }),
+    ),
+  );
