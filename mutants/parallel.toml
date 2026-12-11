@@ -19,8 +19,8 @@ replace = "Deferred.await(result),"
 [[mutant]]
 id = "a run opens no more workers than it has mutants"
 file = "packages/catchwire/src/run-command.ts"
-find = "{ length: Math.min(options.jobs, selected.length) - 1 },"
-replace = "{ length: options.jobs - 1 },"
+find = "{ length: Math.max(1, Math.min(options.jobs, selected.length)) - 1 },"
+replace = "{ length: Math.max(1, options.jobs) - 1 },"
 catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens no more workers than there are mutants" }
 
 [[mutant]]

@@ -69,7 +69,7 @@ const runInCopy = (
       onSome: (shard) => shardOf(all, catcherKey, shard),
     });
     const others = Array.from(
-      { length: Math.min(options.jobs, selected.length) - 1 },
+      { length: Math.max(1, Math.min(options.jobs, selected.length)) - 1 },
       (_, index) => index + 2,
     );
     yield* withRepoCopies(config, directory, others, (copies) =>
