@@ -23,19 +23,23 @@ export const catalogProblems = (
   harnesses: Harnesses,
   files: Files,
 ): ReadonlyArray<Problem> => {
-  const firstSeen = new Map<string, string>();
+  const firstSeen = new Map<string, { readonly catalog: Catalog; readonly index: number }>();
   return catalogs.flatMap((catalog) => [
     ...catalog.problems,
     ...catalog.entries.flatMap((entry, index) => {
       if (Result.isFailure(entry)) return entry.failure;
       const mutant = entry.success;
       const seen = firstSeen.get(mutant.id);
-      if (seen === undefined)
-        firstSeen.set(mutant.id, place(catalog.path, mutantLine(catalog, index, ["id"])));
+      if (seen === undefined) firstSeen.set(mutant.id, { catalog, index });
       const findings: ReadonlyArray<Finding> = [
         ...(seen === undefined
           ? []
-          : [{ key: ["id"], message: `duplicate id: another mutant at ${seen} has it` }]),
+          : [
+              {
+                key: ["id"],
+                message: `duplicate id: another mutant at ${place(seen.catalog.path, mutantLine(seen.catalog, seen.index, ["id"]))} has it`,
+              },
+            ]),
         ...editProblems(mutant.edits, files),
         ...testProblems(mutant.catcher.test, files),
         ...harnessProblems(mutant.catcher, harnesses),
