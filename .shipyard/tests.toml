@@ -1,4 +1,5 @@
-# catchwire's tests, run by shipyard. Each command runs the package.json script of the same name.
+# catchwire's tests, run by shipyard. Each command runs the package.json script of the same name;
+# mutate runs catchwire's own catalog with the catchwire at the head.
 version = 1
 
 [[setup]]
@@ -13,9 +14,10 @@ run = ["bun", "install", "--frozen-lockfile"]
 lint = ["bun", "run", "lint"]
 typecheck = ["bun", "run", "typecheck"]
 "test:all" = ["bun", "run", "test:all"]
+mutate = ["bun", "run", "catchwire", "run"]
 
 [tests]
-"*" = ["fmt:check", "lint", "typecheck", "test:all"]
+"*" = ["fmt:check", "lint", "typecheck", "test:all", "mutate"]
 
 [groups]
 pr = { type = "touched" }

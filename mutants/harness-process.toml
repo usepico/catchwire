@@ -1,0 +1,58 @@
+[[mutant]]
+id = "catchwire kills the process group of a harness it stops"
+file = "packages/catchwire/src/harness-process.ts"
+find = '''
+    yield* Scope.close(live.scope, Exit.void);
+    return { broken, stderr: [...live.stderrTail] } satisfies Broken;'''
+replace = '''
+    return { broken, stderr: [...live.stderrTail] } satisfies Broken;'''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness at its timeout, kills its processes, and starts a fresh one" }
+
+[[mutant]]
+id = "catchwire starts a fresh harness after one breaks"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'Effect.tap(broken, () => Effect.sync(() => running.delete(name)))'
+replace = 'Effect.tap(broken, () => Effect.void)'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness at its timeout, kills its processes, and starts a fresh one" }
+
+[[mutant]]
+id = "catchwire stops a harness that does not reply within its timeout"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'Effect.timeoutOption(Duration.millis(timeoutMs)),'
+replace = 'Effect.timeoutOption(Duration.millis(timeoutMs * 30)),'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness at its timeout, kills its processes, and starts a fresh one" }
+
+[[mutant]]
+id = "a reply to another request id breaks the protocol"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'if (reply.value.id !== id)'
+replace = 'if (reply.value.id < 0)'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks a mutant broken when the harness breaks the protocol" }
+
+[[mutant]]
+id = "a handshake with another protocol version stops the run"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'if (handshake.value.catchwire !== protocolVersion) {'
+replace = 'if (handshake.value.catchwire < 0) {'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops the run with exit code 2 when the harness speaks another protocol version" }
+
+[[mutant]]
+id = "a first line that is not a handshake breaks the harness"
+file = "packages/catchwire/src/harness-process.ts"
+find = '''
+    if (Option.isNone(handshake))
+      return yield* stop('''
+replace = '''
+    if (Option.isNone(handshake) && Option.isSome(handshake))
+      return yield* stop('''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks a mutant broken when the harness sends no handshake or a garbled one" }
+
+[[mutant]]
+id = "the harness runs in the copy"
+file = "packages/catchwire/src/harness-process.ts"
+find = '''
+          cwd,
+          stdin:'''
+replace = '''
+          stdin:'''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }

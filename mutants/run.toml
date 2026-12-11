@@ -1,0 +1,66 @@
+[[mutant]]
+id = "a catcher that fails with the mutant applied catches it"
+file = "packages/catchwire/src/verdict.ts"
+find = 'return { kind: "caught", reason: reply.reason };'
+replace = 'return { kind: "survived" };'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a catcher that passes with the mutant applied lets it survive"
+file = "packages/catchwire/src/verdict.ts"
+find = '''
+    case "passed":
+      return { kind: "survived" };'''
+replace = '''
+    case "passed":
+      return { kind: "caught", reason: "assertion" };'''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a catcher that runs no test leaves its mutant empty"
+file = "packages/catchwire/src/verdict.ts"
+find = 'return { kind: "empty", status: reply.status };'
+replace = 'return { kind: "survived" };'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a broken verdict shows the end of the harness's stderr"
+file = "packages/catchwire/src/run-report.ts"
+find = 'verdict.stderr.map((stderr) => `  ${stderr}`)'
+replace = '[]'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a run exits 1 unless every mutant is caught"
+file = "packages/catchwire/src/run-command.ts"
+find = 'if (verdicts.some(({ kind }) => kind !== "caught")) return yield* new RunFailed();'
+replace = 'if (verdicts.length < 0) return yield* new RunFailed();'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a catcher that fails on the unmutated source stops the run before any mutant"
+file = "packages/catchwire/src/run-command.ts"
+find = 'if (verdict.kind === "caught")'
+replace = 'if (verdict.kind === "empty")'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops before any mutant when a catcher fails on the unmutated source" }
+
+[[mutant]]
+id = "the mutants of a catcher that runs no test on the unmutated source are not applied"
+file = "packages/catchwire/src/run-command.ts"
+find = 'baseline === undefined || baseline.kind === "survived"'
+replace = 'baseline === undefined || baseline.kind !== "caught"'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks the mutants of a catcher that runs no test or breaks without applying them" }
+
+[[mutant]]
+id = "the harness gets the files each mutant changed, and none on the unmutated source"
+file = "packages/catchwire/src/mutant-run.ts"
+find = 'const changed = [...new Set(assigned.mutant.edits.map(({ file }) => file))];'
+replace = 'const changed: ReadonlyArray<string> = [];'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "runs each catcher on the unmutated source, then once per mutant with its files" }
+
+[[mutant]]
+id = "a run prints check's problems and runs no test"
+file = "packages/catchwire/src/run-command.ts"
+find = 'if (checked.problems.length > 0) return yield* reportProblems(checked);'
+replace = 'if (checked.problems.length < 0) return yield* reportProblems(checked);'
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "prints check's problems and runs no test when a catalog has one" }

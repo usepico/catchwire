@@ -1,0 +1,41 @@
+[[mutant]]
+id = "a run removes its copy"
+file = "packages/catchwire/src/repo-copy.ts"
+find = '({ entry }) => Effect.ignore(closeCopy(entry))'
+replace = '() => Effect.void'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs the mutants in a copy, leaves the tree byte-identical, and removes the copy" }
+
+[[mutant]]
+id = "a run checks and mutates the copy, not the working tree"
+file = "packages/catchwire/src/run-command.ts"
+find = 'const checked = yield* checkRepo(copy, config, lineOf);'
+replace = 'const checked = yield* checkRepo(".", config, lineOf);'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a run closes the copy a dead run left behind"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'if (entry._tag === "None" || (yield* isRunning(entry.value.pid))) return undefined;'
+replace = 'if (entry._tag === "None" || entry._tag !== "None") return undefined;'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "removes the copy a killed run left behind on the next run" }
+
+[[mutant]]
+id = "a run never closes the copy of a run that is still going"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'Effect.map(({ code }) => code === 0),'
+replace = 'Effect.map(({ code }) => code === 0 && code !== 0),'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "leaves alone the copy of a run that is still going" }
+
+[[mutant]]
+id = "the [copy] close command gets the copy's name"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'close: named(config.copy.close, name)'
+replace = 'close: config.copy.close'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "opens and closes the copy with the [copy] commands, stale copies included" }
+
+[[mutant]]
+id = "the summary says when the working tree had uncommitted changes"
+file = "packages/catchwire/src/run-report.ts"
+find = 'dirty ? "; the working tree has uncommitted changes, and the run included them" : ""'
+replace = '""'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs uncommitted changes and says so in the summary" }

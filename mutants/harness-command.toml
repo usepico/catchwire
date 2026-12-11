@@ -1,0 +1,62 @@
+[[mutant]]
+id = "catchwire-command matches the catcher's title literally"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")'
+replace = 'title'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "matches the title literally" }
+
+[[mutant]]
+id = "catchwire-command reports a test that did not run as skipped or not-found"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'if (tests.some(({ skipped }) => !skipped)) return { status: "passed" };'
+replace = 'if (run.code === 0) return { status: "passed" };'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command tells an assertion from a thrown error"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'type === "AssertionError"'
+replace = 'type === "Assertion"'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command reports vitest's own test timeout as a timeout"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'type === "TestTimeoutError" ||'
+replace = 'type === "TimeoutError" ||'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command exits when the test file does not load, instead of reporting a failure"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'const tests = cases.filter((test) => !isLoadError(test));'
+replace = 'const tests = cases;'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "exits 1 and says why when the test file does not load" }
+
+[[mutant]]
+id = "catchwire-command starts vitest with the launcher after --"
+file = "packages/harness-command/src/harness-command.ts"
+find = 'launcher.length === 0 ? defaultLauncher : launcher'
+replace = 'defaultLauncher'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs vitest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command shakes hands with the protocol version"
+file = "packages/harness-command/src/serve.ts"
+find = 'encodeHandshake({ catchwire: protocolVersion })'
+replace = 'encodeHandshake({ catchwire: protocolVersion + 1 })'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command stops its test when stdin closes mid-run"
+file = "packages/harness-command/src/serve.ts"
+find = 'Effect.andThen(Deferred.await(closed), Effect.interrupt),'
+replace = 'Effect.never,'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops the running test and exits when stdin closes mid-run" }
+
+[[mutant]]
+id = "the protocol has a not-found status"
+file = "packages/protocol/src/protocol.ts"
+find = 'status: Schema.Literals(["passed", "skipped", "not-found"]),'
+replace = 'status: Schema.Literals(["passed", "skipped"]),'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
