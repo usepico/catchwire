@@ -13,6 +13,7 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source;
 // "vanish" reports not-found while a mutant is applied; "extra line" fails and then writes a
 // line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
+// --detach starts the process of "hang" in a process group of its own.
 // --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
 export const fakeHarness = `
 const { appendFileSync, readFileSync } = require("node:fs");
@@ -29,10 +30,10 @@ if (flags.includes("--exit-at-start")) {
   process.stderr.write("cannot start: no runtime\\n");
   process.exit(3);
 }
-// A silent harness exits on its own, so a run that fails to stop it leaves no process for long.
-if (flags.includes("--silent")) setTimeout(() => process.exit(0), 20000);
-else if (flags.includes("--garbled-handshake")) console.log("hello");
-else console.log(JSON.stringify({ catchwire: flags.includes("--version-2") ? 2 : 1 }));
+// A silent or deaf harness exits on its own, so a run that fails to stop it leaves no process for long.
+if (flags.includes("--silent") || flags.includes("--deaf")) setTimeout(() => process.exit(0), 20000);
+if (flags.includes("--garbled-handshake")) console.log("hello");
+else if (!flags.includes("--silent")) console.log(JSON.stringify({ catchwire: flags.includes("--version-2") ? 2 : 1 }));
 const handle = (line) => {
   if (requestFile) appendFileSync(requestFile, line + "\\n");
   if (watched && seen) appendFileSync(seen, JSON.stringify(readFileSync(watched, "utf8")) + "\\n");
@@ -44,7 +45,8 @@ const handle = (line) => {
     process.stderr.write("first line\\nboom\\n");
     process.exit(1);
   }
-  if (mutated && title === "hang") return record(spawn("sleep", ["30"], { stdio: "ignore" }).pid);
+  if (mutated && title === "hang")
+    return record(spawn("sleep", ["30"], { stdio: "ignore", detached: flags.includes("--detach") }).pid);
   if (mutated && title === "garble") return console.log("not json");
   if (mutated && title === "wrong id") return reply("passed", { id: id + 1 });
   if (mutated && title === "vanish") return reply("not-found");

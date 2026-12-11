@@ -212,6 +212,24 @@ describe("catchwire run: the working tree", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
+    live("on SIGINT, kills a process the harness started in a process group of its own", () =>
+      Effect.gen(function* () {
+        const pids = `${yield* scratchDirectory}/pids`;
+        const tmp = yield* scratchDirectory;
+        const root = yield* exampleRepo(
+          fakeRepo(
+            [fakeMutant("the harness answers", { title: "hang" })],
+            fakeConfig(["--detach", `--pid-file=${pids}`]),
+          ),
+        );
+        const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+        const started = yield* waitForPids(pids, 2);
+        yield* handle.kill({ killSignal: "SIGINT" });
+        expect((yield* outputOf(handle)).code).toBe(130);
+        expect(yield* running(started)).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
     live("leaves alone the copy of a run that is still going", () =>
       Effect.gen(function* () {
         const pids = `${yield* scratchDirectory}/pids`;

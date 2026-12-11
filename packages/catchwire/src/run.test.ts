@@ -212,6 +212,31 @@ describe("catchwire run: harness protocol", () => {
       }),
     );
 
+    it.effect("kills a process the harness started in a process group of its own", () =>
+      Effect.gen(function* () {
+        const pids = yield* logged("pids");
+        const result = yield* runIn(
+          fakeRepo(
+            [fakeMutant("the harness answers", { title: "hang" })],
+            fakeConfig(["--detach", "--deaf", `--pid-file=${pids}`]).replace(
+              'tests = ["checks/*.txt"]',
+              'tests = ["checks/*.txt"]\ntimeout = 1',
+            ),
+          ),
+        );
+        expect(timeless(result.stdout)).toBe(
+          [
+            'mutants/fake.toml:2: "the harness answers": broken (the harness sent no reply within 1s, so catchwire stopped it)',
+            "1 mutant tested in Xs: 1 broken",
+            "",
+          ].join("\n"),
+        );
+        const started = yield* pidsIn(pids);
+        expect(started).toHaveLength(2);
+        expect(yield* running(started)).toStrictEqual([]);
+      }),
+    );
+
     it.effect("marks a mutant broken when the harness breaks the protocol", () =>
       Effect.gen(function* () {
         const result = yield* runIn(

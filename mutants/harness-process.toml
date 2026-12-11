@@ -3,10 +3,10 @@ id = "catchwire kills the process group of a harness it stops"
 file = "packages/catchwire/src/harness-process.ts"
 find = '''
     yield* Scope.close(live.scope, Exit.void);
-    return { broken, stderr: [...live.stderrTail] } satisfies Broken;'''
+    yield* killAll(tree);'''
 replace = '''
-    return { broken, stderr: [...live.stderrTail] } satisfies Broken;'''
-catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness at its timeout, kills its processes, and starts a fresh one" }
+    yield* killAll(tree);'''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "kills a process the harness started in a process group of its own" }
 
 [[mutant]]
 id = "catchwire starts a fresh harness after one breaks"
@@ -32,8 +32,8 @@ catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks a mutant
 [[mutant]]
 id = "a handshake with another protocol version stops the run"
 file = "packages/catchwire/src/harness-process.ts"
-find = 'if (handshake.value.catchwire !== protocolVersion) {'
-replace = 'if (handshake.value.catchwire < 0) {'
+find = 'if (handshake.value.catchwire !== protocolVersion)'
+replace = 'if (handshake.value.catchwire < 0)'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops the run with exit code 2 when the harness speaks another protocol version" }
 
 [[mutant]]
@@ -51,16 +51,16 @@ catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks a mutant
 id = "the harness runs in the copy"
 file = "packages/catchwire/src/harness-process.ts"
 find = '''
-          cwd,
-          stdin:'''
+            cwd,
+            stdin:'''
 replace = '''
-          stdin:'''
+            stdin:'''
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
 
 [[mutant]]
 id = "Ctrl-C while a harness starts stops that harness"
 file = "packages/catchwire/src/harness-process.ts"
-find = 'Effect.onError(() => Scope.close(scope, Exit.void)),'
+find = 'Effect.onError(() => closeTree(live, Effect.void)),'
 replace = 'Effect.onError(() => Effect.void),'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT while a harness has not shaken hands yet, stops that harness too" }
 
@@ -84,3 +84,24 @@ file = "packages/catchwire/src/harness-process.ts"
 find = 'const next = left > 0 ? yield* nextLine(live, left) : Option.none();'
 replace = 'const next = yield* nextLine(live, Duration.toMillis(grace));'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness that keeps writing after its stdin closes" }
+
+[[mutant]]
+id = "catchwire kills a process the harness started in a process group of its own"
+file = "packages/catchwire/src/harness-process.ts"
+find = '''
+    yield* Scope.close(live.scope, Exit.void);
+    yield* killAll(tree);'''
+replace = '''
+    yield* Scope.close(live.scope, Exit.void);'''
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "kills a process the harness started in a process group of its own" }
+
+[[mutant]]
+id = "catchwire lists the harness's processes before it closes the harness's stdin"
+file = "packages/catchwire/src/harness-process.ts"
+find = '''
+    const tree = yield* descendants(live.handle.pid);
+    const result = yield* before;'''
+replace = '''
+    const result = yield* before;
+    const tree = yield* descendants(live.handle.pid);'''
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT, kills a process the harness started in a process group of its own" }

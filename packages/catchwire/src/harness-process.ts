@@ -20,6 +20,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { descendants, killAll } from "./process-tree.ts";
 
 export interface HarnessSpec {
   readonly name: string;
@@ -70,11 +71,18 @@ const nextLine = (live: Live, timeoutMs: number) =>
     Effect.timeoutOption(Duration.millis(timeoutMs)),
   );
 
-const stop = (live: Live, broken: string) =>
+// A descendant in a process group of its own escapes the group kill, so the tree is read before.
+const closeTree = <A, E, R>(live: Live, before: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
+    const tree = yield* descendants(live.handle.pid);
+    const result = yield* before;
     yield* Scope.close(live.scope, Exit.void);
-    return { broken, stderr: [...live.stderrTail] } satisfies Broken;
+    yield* killAll(tree);
+    return result;
   });
+
+const stop = (live: Live, broken: string) =>
+  closeTree(live, Effect.succeed({ broken, stderr: [...live.stderrTail] } satisfies Broken));
 
 const exited = (live: Live, before: string) =>
   Effect.gen(function* () {
@@ -92,44 +100,8 @@ const exited = (live: Live, before: string) =>
 const silent = (live: Live, timeoutMs: number, what: string) =>
   stop(live, `the harness sent no ${what} within ${timeoutMs / 1000}s, so catchwire stopped it`);
 
-const startIn = (scope: Scope.Closeable, spec: HarnessSpec, cwd: string) =>
+const awaitHandshake = (live: Live, spec: HarnessSpec) =>
   Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const stdin = yield* Queue.unbounded<string, Cause.Done>();
-    const lines = yield* Queue.unbounded<string, Cause.Done | PlatformError.PlatformError>();
-    const [command = "", ...args] = spec.command;
-    const spawned = yield* spawner
-      .spawn(
-        ChildProcess.make(command, args, {
-          cwd,
-          stdin: Stream.encodeText(Stream.fromQueue(stdin)),
-          forceKillAfter: grace,
-        }),
-      )
-      .pipe(Scope.provide(scope), Effect.result);
-    if (spawned._tag === "Failure") {
-      yield* Scope.close(scope, Exit.void);
-      return {
-        broken: `catchwire could not start the harness: ${spawned.failure.message}`,
-        stderr: [],
-      } satisfies Broken;
-    }
-    const handle = spawned.success;
-    yield* Stream.runIntoQueue(Stream.splitLines(Stream.decodeText(handle.stdout)), lines).pipe(
-      Effect.forkIn(scope),
-    );
-    const stderrTail: Array<string> = [];
-    const stderr = yield* Stream.splitLines(Stream.decodeText(handle.stderr)).pipe(
-      Stream.runForEach((line) =>
-        Effect.sync(() => {
-          stderrTail.push(line);
-          if (stderrTail.length > stderrTailLines) stderrTail.shift();
-        }),
-      ),
-      Effect.ignore,
-      Effect.forkIn(scope),
-    );
-    const live: Live = { scope, handle, stdin, lines, stderr, stderrTail };
     const first = yield* nextLine(live, spec.timeoutMs);
     if (Option.isNone(first)) return yield* silent(live, spec.timeoutMs, "handshake");
     if (first.value === "closed") return yield* exited(live, "before its handshake");
@@ -139,51 +111,90 @@ const startIn = (scope: Scope.Closeable, spec: HarnessSpec, cwd: string) =>
         live,
         `the harness's first line is not a catchwire handshake: ${clipped(first.value.line)}`,
       );
-    if (handshake.value.catchwire !== protocolVersion) {
-      yield* Scope.close(scope, Exit.void);
+    if (handshake.value.catchwire !== protocolVersion)
       return yield* new HarnessVersionMismatch({
         harness: spec.name,
         version: handshake.value.catchwire,
       });
-    }
     return live;
   });
 
 const start = (spec: HarnessSpec, cwd: string) =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    return yield* startIn(scope, spec, cwd).pipe(
-      Effect.onError(() => Scope.close(scope, Exit.void)),
-    );
-  });
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const stdin = yield* Queue.unbounded<string, Cause.Done>();
+      const lines = yield* Queue.unbounded<string, Cause.Done | PlatformError.PlatformError>();
+      const [command = "", ...args] = spec.command;
+      const spawned = yield* spawner
+        .spawn(
+          ChildProcess.make(command, args, {
+            cwd,
+            stdin: Stream.encodeText(Stream.fromQueue(stdin)),
+            forceKillAfter: grace,
+          }),
+        )
+        .pipe(Scope.provide(scope), Effect.result);
+      if (spawned._tag === "Failure") {
+        yield* Scope.close(scope, Exit.void);
+        return {
+          broken: `catchwire could not start the harness: ${spawned.failure.message}`,
+          stderr: [],
+        } satisfies Broken;
+      }
+      const handle = spawned.success;
+      yield* Stream.runIntoQueue(Stream.splitLines(Stream.decodeText(handle.stdout)), lines).pipe(
+        Effect.forkIn(scope),
+      );
+      const stderrTail: Array<string> = [];
+      const stderr = yield* Stream.splitLines(Stream.decodeText(handle.stderr)).pipe(
+        Stream.runForEach((line) =>
+          Effect.sync(() => {
+            stderrTail.push(line);
+            if (stderrTail.length > stderrTailLines) stderrTail.shift();
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkIn(scope),
+      );
+      const live: Live = { scope, handle, stdin, lines, stderr, stderrTail };
+      return yield* restore(awaitHandshake(live, spec)).pipe(
+        Effect.onError(() => closeTree(live, Effect.void)),
+      );
+    }),
+  );
 
 const unsolicited = (line: string) =>
   `the harness wrote a line that answers no request: ${clipped(line)}`;
 
 const shutdown = (live: Live) =>
-  Effect.gen(function* () {
-    yield* Queue.end(live.stdin);
-    yield* live.handle.exitCode.pipe(Effect.timeoutOption(grace), Effect.ignore);
-    const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(grace);
-    const extra: string[] = [];
-    for (;;) {
-      const left = deadline - (yield* Clock.currentTimeMillis);
-      const next = left > 0 ? yield* nextLine(live, left) : Option.none();
-      if (Option.isNone(next) || next.value === "closed") break;
-      extra.push(next.value.line);
-    }
-    yield* Scope.close(live.scope, Exit.void);
-    return extra;
-  }).pipe(Effect.uninterruptible);
+  closeTree(
+    live,
+    Effect.gen(function* () {
+      yield* Queue.end(live.stdin);
+      yield* live.handle.exitCode.pipe(Effect.timeoutOption(grace), Effect.ignore);
+      const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(grace);
+      const extra: string[] = [];
+      for (;;) {
+        const left = deadline - (yield* Clock.currentTimeMillis);
+        const next = left > 0 ? yield* nextLine(live, left) : Option.none();
+        if (Option.isNone(next) || next.value === "closed") break;
+        extra.push(next.value.line);
+      }
+      return extra;
+    }),
+  ).pipe(Effect.uninterruptible);
 
 const isBroken = (value: Live | Broken): value is Broken => "broken" in value;
 
 export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, HarnessSpec>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const withSpawner = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner);
     const running = yield* Effect.acquireRelease(
       Effect.sync(() => new Map<string, Live>()),
-      (lives) => Effect.forEach(lives.values(), shutdown, { discard: true }),
+      (lives) => withSpawner(Effect.forEach(lives.values(), shutdown, { discard: true })),
     );
     let nextId = 1;
 
@@ -201,9 +212,9 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
         const started = yield* start(spec, cwd);
         if (!isBroken(started)) running.set(name, started);
         return started;
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      }).pipe(withSpawner);
 
-    const failed = (name: string, broken: Effect.Effect<Broken>) =>
+    const failed = <R>(name: string, broken: Effect.Effect<Broken, never, R>) =>
       Effect.tap(broken, () => Effect.sync(() => running.delete(name)));
 
     const run = (name: string, request: Omit<RunRequest, "id">) =>
@@ -231,7 +242,7 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
             stop(live, `the harness replied to request ${reply.value.id}, not to request ${id}`),
           );
         return { reply: reply.value } satisfies RunResult;
-      });
+      }).pipe(withSpawner);
 
     const close = Effect.gen(function* () {
       const extra: Array<Unsolicited> = [];
@@ -242,7 +253,7 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
           extra.push({ harness: name, line: clipped(first), more: rest.length });
       }
       return extra;
-    });
+    }).pipe(withSpawner);
 
     return {
       ready: (name: string) =>
