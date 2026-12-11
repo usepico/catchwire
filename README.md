@@ -27,6 +27,8 @@ mutants/add.toml:9: "add ignores the order of its arguments": survived (every te
 ```
 
 `catchwire run packages/protocol` runs only the catalogs under `packages/protocol`, and
-`--shard 2/4` runs the second of four parts of a run.
+`--shard 2/4` runs the second of four parts of a run. `--jobs 4` runs the mutants on four workers
+at once, each in its own copy of the repo; the default is half the CPUs. `--json` prints one JSON
+object per mutant and a summary object instead of text.
 
 The formats, the plan, and the rules behind them are in [docs/design.md](docs/design.md).
