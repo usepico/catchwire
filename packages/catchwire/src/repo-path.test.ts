@@ -19,7 +19,7 @@ describe("catchwire check: paths in catalogs", () => {
           yield* withCatalog(addMutant.replace('file = "src/add.ts"', 'file = "/src/add.ts"')),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": "file": "/src/add.ts" is an absolute path; write it relative to the repo root',
+            'mutants/add.toml:3: "add returns the sum": "file": "/src/add.ts" is an absolute path; write it relative to the repo root',
           ),
         );
       }),
@@ -36,7 +36,7 @@ describe("catchwire check: paths in catalogs", () => {
 `),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": "also[0].file": "src/../../add.ts" is outside the repository',
+            'mutants/add.toml:9: "add returns the sum": "also[0].file": "src/../../add.ts" is outside the repository',
           ),
         );
       }),
@@ -50,7 +50,7 @@ describe("catchwire check: paths in catalogs", () => {
           ),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": "catcher.test": "../add.test.ts" is outside the repository',
+            'mutants/add.toml:6: "add returns the sum": "catcher.test": "../add.test.ts" is outside the repository',
           ),
         );
       }),
@@ -67,7 +67,7 @@ describe("catchwire check: paths in catalogs", () => {
           }),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": src/outside.ts is outside the repository',
+            'mutants/add.toml:3: "add returns the sum": src/outside.ts is outside the repository',
           ),
         );
       }),
@@ -84,7 +84,7 @@ describe("catchwire check: paths in catalogs", () => {
           }),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": vendor/add.ts is outside the repository',
+            'mutants/add.toml:3: "add returns the sum": vendor/add.ts is outside the repository',
           ),
         );
       }),
@@ -104,7 +104,7 @@ describe("catchwire check: paths in catalogs", () => {
           }),
         ).toStrictEqual(
           problem(
-            `mutants/add.toml: "add returns the sum": the catcher's test src/outside.test.ts is outside the repository`,
+            `mutants/add.toml:6: "add returns the sum": the catcher's test src/outside.test.ts is outside the repository`,
           ),
         );
       }),

@@ -1,10 +1,11 @@
-import * as Toml from "effect/encoding/Toml";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { place, type Problem } from "./problem.ts";
 import { RepoGlob } from "./repo-path.ts";
-import { issueMessages } from "./schema-issues.ts";
+import { issueFindings } from "./schema-issues.ts";
+import { parseToml } from "./toml-document.ts";
 import { utf8Text } from "./utf8-text.ts";
 
 export const configFile = "catchwire.toml";
@@ -34,27 +35,36 @@ export class ConfigInvalid extends Schema.TaggedError<
   problems: Schema.Array(Schema.String),
 }) {}
 
-const invalid = (...problems: ReadonlyArray<string>) =>
-  new ConfigInvalid({ problems: problems.map((problem) => `${configFile}: ${problem}`) });
+const invalid = (...problems: ReadonlyArray<Pick<Problem, "line" | "message">>) =>
+  new ConfigInvalid({
+    problems: problems.map(({ line, message }) => `${place(configFile, line)}: ${message}`),
+  });
 
 export const repoConfig = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const bytes = yield* fs
-    .readFile(configFile)
-    .pipe(
-      Effect.mapError((error) =>
-        invalid(
+  const bytes = yield* fs.readFile(configFile).pipe(
+    Effect.mapError((error) =>
+      invalid({
+        message:
           error.reason._tag === "NotFound"
             ? "not found in the current directory; run catchwire from the repo root"
             : error.message,
-        ),
-      ),
-    );
+      }),
+    ),
+  );
   const text = utf8Text(bytes);
-  if (text === undefined) return yield* invalid("is not UTF-8 text");
-  const parsed = Toml.parse(text);
-  if (Result.isFailure(parsed)) return yield* invalid(`not valid TOML: ${parsed.failure.message}`);
-  const config = decode(parsed.success);
-  if (Result.isFailure(config)) return yield* invalid(...issueMessages(config.failure.issue));
-  return config.success;
+  if (text === undefined) return yield* invalid({ message: "is not UTF-8 text" });
+  const parsed = parseToml(text);
+  if (Result.isFailure(parsed))
+    return yield* invalid({ message: `not valid TOML: ${parsed.failure}` });
+  const { value, lineOf } = parsed.success;
+  const config = decode(value);
+  if (Result.isFailure(config))
+    return yield* invalid(
+      ...issueFindings(config.failure.issue).map(({ key, message }) => ({
+        line: lineOf(key),
+        message,
+      })),
+    );
+  return { config: config.success, lineOf };
 });

@@ -11,7 +11,7 @@ describe("catchwire check: catalogs", () => {
         expect(yield* checked({ ...addRepo, "mutants/sum.toml": addMutant })).toStrictEqual({
           code: 1,
           stdout:
-            'mutants/sum.toml: "add returns the sum": duplicate id: another mutant in mutants/add.toml has it\n1 problem in 1 catalog\n',
+            'mutants/sum.toml:2: "add returns the sum": duplicate id: another mutant at mutants/add.toml:2 has it\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),
@@ -27,8 +27,8 @@ describe("catchwire check: catalogs", () => {
         ).toStrictEqual({
           code: 1,
           stdout: [
-            'mutants/add.toml: "add returns the sum": unknown key "cather"',
-            'mutants/add.toml: "add returns the sum": missing key "catcher"',
+            'mutants/add.toml:6: "add returns the sum": unknown key "cather"',
+            'mutants/add.toml:1: "add returns the sum": missing key "catcher"',
             "2 problems in 1 catalog",
             "",
           ].join("\n"),
@@ -48,9 +48,9 @@ describe("catchwire check: catalogs", () => {
         ).toStrictEqual({
           code: 1,
           stdout: [
-            'mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
-            'mutants/add.toml: "add takes numbers": unknown key "cather"',
-            'mutants/add.toml: "add takes numbers": missing key "catcher"',
+            'mutants/add.toml:4: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
+            'mutants/add.toml:13: "add takes numbers": unknown key "cather"',
+            'mutants/add.toml:8: "add takes numbers": missing key "catcher"',
             "3 problems in 1 catalog",
             "",
           ].join("\n"),
@@ -69,7 +69,7 @@ describe("catchwire check: catalogs", () => {
         ).toStrictEqual({
           code: 1,
           stdout:
-            'mutants/add.toml: "add returns the sum": unknown key "also[0].fnid"\n1 problem in 1 catalog\n',
+            'mutants/add.toml:9: "add returns the sum": unknown key "also[0].fnid"\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),
@@ -84,7 +84,7 @@ describe("catchwire check: catalogs", () => {
           }),
         ).toStrictEqual({
           code: 1,
-          stdout: 'mutants/add.toml: mutant 2: missing key "id"\n1 problem in 1 catalog\n',
+          stdout: 'mutants/add.toml:8: mutant 2: missing key "id"\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),
@@ -110,8 +110,8 @@ describe("catchwire check: catalogs", () => {
         ).toStrictEqual({
           code: 1,
           stdout: [
-            'mutants/add.toml: unknown key "extra"',
-            'mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
+            'mutants/add.toml:1: unknown key "extra"',
+            'mutants/add.toml:5: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
             "2 problems in 1 catalog",
             "",
           ].join("\n"),

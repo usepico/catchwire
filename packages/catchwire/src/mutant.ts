@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { RepoPath } from "./repo-path.ts";
+import type { KeyPath } from "./toml-document.ts";
 
 const Edit = Schema.Struct({
   file: Schema.optionalKey(RepoPath),
@@ -23,6 +24,7 @@ export const CatalogMutant = Schema.Struct({
 });
 
 export interface Edit {
+  readonly at: KeyPath;
   readonly file: RepoPath;
   readonly find: string;
   readonly replace: string;
@@ -45,6 +47,9 @@ export const fromCatalog = ({
   catcher,
 }: typeof CatalogMutant.Type): Mutant => ({
   id,
-  edits: [{ file, find, replace }, ...also.map((edit) => ({ ...edit, file: edit.file ?? file }))],
+  edits: [
+    { at: [], file, find, replace },
+    ...also.map((edit, index) => ({ ...edit, at: ["also", index], file: edit.file ?? file })),
+  ],
   catcher,
 });

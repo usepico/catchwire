@@ -31,7 +31,7 @@ describe("catchwire check: catchers", () => {
         ).toStrictEqual({
           code: 1,
           stdout:
-            'mutants/add.toml: "add returns the sum": the catcher\'s test src/missing.test.ts does not exist\n1 problem in 1 catalog\n',
+            'mutants/add.toml:6: "add returns the sum": the catcher\'s test src/missing.test.ts does not exist\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),
@@ -48,7 +48,7 @@ describe("catchwire check: catchers", () => {
         ).toStrictEqual({
           code: 1,
           stdout:
-            "mutants/add.toml: \"add returns the sum\": the catcher's test crates/x/src/lib.rs matches no harness's tests globs in catchwire.toml\n1 problem in 1 catalog\n",
+            "mutants/add.toml:6: \"add returns the sum\": the catcher's test crates/x/src/lib.rs matches no harness's tests globs in catchwire.toml\n1 problem in 1 catalog\n",
           stderr: "",
         });
       }),
@@ -59,7 +59,7 @@ describe("catchwire check: catchers", () => {
         expect(yield* checked({ ...addRepo, "catchwire.toml": twoHarnesses })).toStrictEqual({
           code: 1,
           stdout:
-            'mutants/add.toml: "add returns the sum": the catcher\'s test src/add.test.ts matches the tests globs of harnesses "vitest", "unit"; pick one with harness = "..." in the catcher\n1 problem in 1 catalog\n',
+            'mutants/add.toml:6: "add returns the sum": the catcher\'s test src/add.test.ts matches the tests globs of harnesses "vitest", "unit"; pick one with harness = "..." in the catcher\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),
@@ -93,7 +93,7 @@ describe("catchwire check: catchers", () => {
         ).toStrictEqual({
           code: 1,
           stdout:
-            'mutants/add.toml: "add returns the sum": the catcher names harness "nope", which catchwire.toml does not define (it defines "vitest")\n1 problem in 1 catalog\n',
+            'mutants/add.toml:6: "add returns the sum": the catcher names harness "nope", which catchwire.toml does not define (it defines "vitest")\n1 problem in 1 catalog\n',
           stderr: "",
         });
       }),

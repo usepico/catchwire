@@ -3,7 +3,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { type Catalog, mutantsOf, parseCatalog } from "./catalog.ts";
+import { mutantsOf, parseCatalog, unreadableCatalog } from "./catalog.ts";
 import { catalogProblems } from "./check.ts";
 import { fileText, repoFiles } from "./files.ts";
 import { harnessesOf } from "./harness-choice.ts";
@@ -11,18 +11,19 @@ import type { Mutant } from "./mutant.ts";
 import { type Problem, problemLine, quoted } from "./problem.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
 import { summaryLine } from "./summary.ts";
+import type { LineOf } from "./toml-document.ts";
 
 export class ProblemsFound extends Schema.TaggedError<
   ProblemsFound,
   { readonly brand: unique symbol }
 >()("ProblemsFound", {}) {}
 
-const catalogPaths = (patterns: ReadonlyArray<string>) =>
+const catalogPaths = (patterns: ReadonlyArray<string>, lineOf: LineOf) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const paths = new Set<string>();
     const problems: Problem[] = [];
-    for (const pattern of patterns) {
+    for (const [index, pattern] of patterns.entries()) {
       const matched = yield* Effect.filter(yield* fs.glob(pattern), (path) =>
         fs.stat(path).pipe(
           Effect.map((info) => info.type === "File"),
@@ -32,6 +33,7 @@ const catalogPaths = (patterns: ReadonlyArray<string>) =>
       if (matched.length === 0)
         problems.push({
           file: configFile,
+          line: lineOf(["catalogs", index]),
           message: `catalog glob ${quoted(pattern)} matches no file`,
         });
       for (const path of matched) paths.add(path);
@@ -40,10 +42,8 @@ const catalogPaths = (patterns: ReadonlyArray<string>) =>
   });
 
 const catalog = (path: string) =>
-  Effect.map(fileText(path), (read): Catalog =>
-    "problem" in read
-      ? { path, problems: [{ file: path, message: read.problem }], entries: [] }
-      : parseCatalog(path, read.text),
+  Effect.map(fileText(path), (read) =>
+    "problem" in read ? unreadableCatalog(path, read.problem) : parseCatalog(path, read.text),
   );
 
 const filesOf = (mutants: ReadonlyArray<Mutant>) =>
@@ -53,8 +53,8 @@ const filesOf = (mutants: ReadonlyArray<Mutant>) =>
   );
 
 const check = Effect.gen(function* () {
-  const config = yield* repoConfig;
-  const found = yield* catalogPaths(config.catalogs);
+  const { config, lineOf } = yield* repoConfig;
+  const found = yield* catalogPaths(config.catalogs, lineOf);
   const catalogs = yield* Effect.forEach(found.paths, catalog);
   const mutants = catalogs.flatMap(mutantsOf);
   const problems = [

@@ -1,11 +1,10 @@
 import * as SchemaIssue from "effect/SchemaIssue";
-import { quoted } from "./problem.ts";
+import { type Finding, quoted } from "./problem.ts";
+import type { KeyPath } from "./toml-document.ts";
 
-const keyOf = (path: ReadonlyArray<PropertyKey>): string =>
+const keyOf = (path: KeyPath): string =>
   path
-    .map((key, index) =>
-      typeof key === "number" ? `[${key}]` : index === 0 ? String(key) : `.${String(key)}`,
-    )
+    .map((key, index) => (typeof key === "number" ? `[${key}]` : index === 0 ? key : `.${key}`))
     .join("");
 
 const keyIssues = { UnexpectedKey: "unknown key", MissingKey: "missing key" } as const;
@@ -20,11 +19,15 @@ const format = SchemaIssue.makeFormatterStandardSchemaV1({
 const isKeyIssue = (message: string): boolean =>
   Object.values(keyIssues).some((known) => known === message);
 
-export const issueMessages = (issue: SchemaIssue.Issue): ReadonlyArray<string> =>
+const keySegment = (segment: PropertyKey | { readonly key: PropertyKey }): string | number => {
+  const key = typeof segment === "object" ? segment.key : segment;
+  return typeof key === "number" ? key : String(key);
+};
+
+export const issueFindings = (issue: SchemaIssue.Issue): ReadonlyArray<Finding> =>
   format(issue).issues.map(({ message, path = [] }) => {
-    const key = quoted(
-      keyOf(path.map((segment) => (typeof segment === "object" ? segment.key : segment))),
-    );
-    if (isKeyIssue(message)) return `${message} ${key}`;
-    return path.length === 0 ? message : `${key}: ${message}`;
+    const key = path.map(keySegment);
+    const shown = quoted(keyOf(key));
+    if (isKeyIssue(message)) return { key, message: `${message} ${shown}` };
+    return { key, message: key.length === 0 ? message : `${shown}: ${message}` };
   });

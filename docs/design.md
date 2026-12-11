@@ -93,8 +93,19 @@ replace = "..."
 
 The schema is `CatalogMutant` in [`packages/catchwire/src/mutant.ts`](../packages/catchwire/src/mutant.ts),
 read by `parseCatalog` in [`packages/catchwire/src/catalog.ts`](../packages/catchwire/src/catalog.ts).
-Unknown keys are errors here too. Catalogs are data rather than code, so `catchwire diff` can read
-an old catalog with `git show base:path`, and repos in any language can write them.
+Unknown keys are errors here too.
+
+catchwire parses both TOML files with `toml-eslint-parser`, behind `parseToml` in
+[`packages/catchwire/src/toml-document.ts`](../packages/catchwire/src/toml-document.ts). Of the
+parsers tried, it is the only one that keeps a position for every key: `effect/encoding/Toml`,
+`Bun.TOML.parse` and `smol-toml` return values without positions. `parseToml` builds the value from
+the parser's syntax tree into tables without a prototype, rather than calling the package's
+`getStaticTOMLValue`, which writes the keys of a table named `__proto__` into `Object.prototype`:
+the key would vanish from the catalog, and every object in the process would gain its keys. On
+pico's 76 catalogs `parseToml` returns the same values as `effect/encoding/Toml`.
+
+Catalogs are data rather than code, so `catchwire diff` can read an old catalog with
+`git show base:path`, and repos in any language can write them.
 
 catchwire has no "area" concept. Later commands select mutants by source path, and keep
 `--shard i/n` to split a run across machines.
@@ -134,17 +145,18 @@ data model in executable form; later commands read the same formats. The command
 [`packages/catchwire/src/check-command.ts`](../packages/catchwire/src/check-command.ts); the checks
 are pure functions over a snapshot of the files the mutants name.
 
-It reports every problem in one run, one per line, starting with the file and the mutant id, then
-a summary line. A problem in a catalog's top-level keys does not hide the problems of its mutants.
-A path that holds a control character, a `"` or a `\` prints as a JSON string, as git quotes such
-paths, so each problem stays on one line.
+It reports every problem in one run, one per line, starting with the file, the line, and the
+mutant id, then a summary line. A problem in a catalog's top-level keys does not hide the problems
+of its mutants. A path that holds a control character, a `"` or a `\` prints as a JSON string, as
+git quotes such paths, so each problem stays on one line.
 
 ```text
 $ catchwire check
-mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts
-mutants/add.toml: "add doubles": the catcher's test src/missing.test.ts does not exist
-catchwire.toml: catalog glob "other/*.toml" matches no file
-3 problems in catchwire.toml and 1 catalog
+mutants/add.toml:4: "add returns the sum": find "a * b" matches 0 times in src/add.ts
+mutants/add.toml:13: "add doubles": the catcher's test src/missing.test.ts does not exist
+mutants/add.toml:16: "add returns the sum": duplicate id: another mutant at mutants/add.toml:2 has it
+catchwire.toml:1: catalog glob "other/*.toml" matches no file
+4 problems in catchwire.toml and 1 catalog
 $ echo $?
 1
 ```
@@ -156,8 +168,17 @@ $ echo $?
 | 2         | no catalog was checked: `catchwire.toml` is missing, is not UTF-8 text or valid TOML, or fails its schema (a glob that leaves the repo included); also a usage error or a failure inside catchwire |
 
 The split follows ESLint and Ruff, which both exit 1 for findings and 2 for a configuration problem
-or an internal error. Messages carry no line numbers yet, because `effect/encoding/Toml` returns
-values without positions.
+or an internal error.
+
+The line is that of the key the problem is about: the `find`, `replace` or `file` of the edit at
+fault (an `also` edit's own keys for an `also` edit), the catcher's `test` or `harness`, the second
+`id` of a duplicate, or the unknown key itself. A problem with no key of its own, such as a missing
+key, names the line of the table that lacks it, which for a mutant is its `[[mutant]]` header. A
+duplicate id also names the file and line of its first use. A problem about a whole file (it cannot
+be read, is not UTF-8 text, or is not valid TOML) names no line before the message; the TOML parse
+error names its line and column in the message. `catchwire.toml` problems follow the same rule.
+The `file:line:` prefix is the one `grep -n` prints; compilers such as clang print
+`file:line:column:`, and editors and terminals open either form at the line.
 
 Problems found:
 

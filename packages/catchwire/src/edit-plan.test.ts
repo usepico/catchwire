@@ -20,7 +20,7 @@ describe("catchwire check: edits", () => {
           yield* withCatalog(addMutant.replace('find = "a + b"', 'find = "a * b"')),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
+            'mutants/add.toml:4: "add returns the sum": find "a * b" matches 0 times in src/add.ts',
           ),
         );
       }),
@@ -36,7 +36,7 @@ describe("catchwire check: edits", () => {
           }),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": find "a + b" matches 2 times in src/add.ts',
+            'mutants/add.toml:4: "add returns the sum": find "a + b" matches 2 times in src/add.ts',
           ),
         );
       }),
@@ -48,7 +48,7 @@ describe("catchwire check: edits", () => {
           yield* withCatalog(addMutant.replace('find = "a + b"', "find = '''\na * b\n'''")),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": find "a * b..." matches 0 times in src/add.ts',
+            'mutants/add.toml:4: "add returns the sum": find "a * b..." matches 0 times in src/add.ts',
           ),
         );
       }),
@@ -59,7 +59,7 @@ describe("catchwire check: edits", () => {
         expect(
           yield* withCatalog(addMutant.replace('file = "src/add.ts"', 'file = "src/sum.ts"')),
         ).toStrictEqual(
-          problem('mutants/add.toml: "add returns the sum": src/sum.ts does not exist'),
+          problem('mutants/add.toml:3: "add returns the sum": src/sum.ts does not exist'),
         );
       }),
     );
@@ -94,7 +94,7 @@ describe("catchwire check: edits", () => {
 `),
         ).toStrictEqual(
           problem(
-            `mutants/add.toml: "add returns the sum": find "a - b" matches 0 times in src/add.ts (1 time after the mutant's earlier edits)`,
+            `mutants/add.toml:9: "add returns the sum": find "a - b" matches 0 times in src/add.ts (1 time after the mutant's earlier edits)`,
           ),
         );
       }),
@@ -110,7 +110,7 @@ describe("catchwire check: edits", () => {
 `),
         ).toStrictEqual(
           problem(
-            `mutants/add.toml: "add returns the sum": find "a + b" matches 1 time in src/add.ts (0 times after the mutant's earlier edits)`,
+            `mutants/add.toml:9: "add returns the sum": find "a + b" matches 1 time in src/add.ts (0 times after the mutant's earlier edits)`,
           ),
         );
       }),
@@ -122,7 +122,7 @@ describe("catchwire check: edits", () => {
           yield* withCatalog(addMutant.replace('replace = "a - b"', 'replace = "a + b"')),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": replace equals find "a + b" in src/add.ts',
+            'mutants/add.toml:5: "add returns the sum": replace equals find "a + b" in src/add.ts',
           ),
         );
       }),
@@ -139,7 +139,7 @@ describe("catchwire check: edits", () => {
 `),
         ).toStrictEqual(
           problem(
-            `mutants/add.toml: "add returns the sum": find "a + b" matches 1 time in src/add.ts (0 times after the mutant's earlier edits)`,
+            `mutants/add.toml:10: "add returns the sum": find "a + b" matches 1 time in src/add.ts (0 times after the mutant's earlier edits)`,
           ),
         );
       }),
@@ -160,7 +160,7 @@ describe("catchwire check: edits", () => {
           }),
         ).toStrictEqual(
           problem(
-            `mutants/add.toml: "add returns the sum": find "a + b" matches 1 time in src/link.ts (0 times after the mutant's earlier edits)`,
+            `mutants/add.toml:10: "add returns the sum": find "a + b" matches 1 time in src/link.ts (0 times after the mutant's earlier edits)`,
           ),
         );
       }),
@@ -175,7 +175,7 @@ describe("catchwire check: edits", () => {
             "mutants/add.toml": addMutant.replace('find = "a + b"', 'find = "\\uFFFD"'),
           }),
         ).toStrictEqual(
-          problem('mutants/add.toml: "add returns the sum": src/add.ts is not UTF-8 text'),
+          problem('mutants/add.toml:3: "add returns the sum": src/add.ts is not UTF-8 text'),
         );
       }),
     );
@@ -187,7 +187,7 @@ describe("catchwire check: edits", () => {
         yield* fs.chmod(`${root}/src/add.ts`, 0o000);
         expect(yield* catchwire(root, "check")).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": src/add.ts cannot be read: permission denied',
+            'mutants/add.toml:3: "add returns the sum": src/add.ts cannot be read: permission denied',
           ),
         );
       }),
@@ -203,7 +203,7 @@ describe("catchwire check: edits", () => {
           }),
         ).toStrictEqual(
           problem(
-            'mutants/add.toml: "add returns the sum": find "a + b" matches 0 times in "src/a\\nb.ts"',
+            'mutants/add.toml:4: "add returns the sum": find "a + b" matches 0 times in "src/a\\nb.ts"',
           ),
         );
       }),

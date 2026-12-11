@@ -1,6 +1,6 @@
 import type { Files } from "./files.ts";
 import type { Edit } from "./mutant.ts";
-import { quoted, shownPath } from "./problem.ts";
+import { type Finding, quoted, shownPath } from "./problem.ts";
 
 const occurrences = (text: string, find: string): number => {
   let count = 0;
@@ -15,13 +15,13 @@ const shown = (find: string): string => {
   return quoted(first === find ? find : `${first}...`);
 };
 
-export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): ReadonlyArray<string> => {
+export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): ReadonlyArray<Finding> => {
   const applied = new Map<string, { readonly original: string; readonly mutated: string }>();
-  const problems: string[] = [];
-  for (const { file, find, replace } of edits) {
+  const problems: Finding[] = [];
+  for (const { at, file, find, replace } of edits) {
     const source = files.sources.get(file) ?? { problem: "does not exist" };
     if ("problem" in source) {
-      problems.push(`${shownPath(file)} ${source.problem}`);
+      problems.push({ key: [...at, "file"], message: `${shownPath(file)} ${source.problem}` });
       continue;
     }
     const original = applied.get(source.realPath)?.original ?? source.text;
@@ -29,12 +29,17 @@ export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): Readonly
     const found = occurrences(original, find);
     const left = occurrences(current, find);
     if (found !== 1 || left !== 1)
-      problems.push(
-        `find ${shown(find)} matches ${times(found)} in ${shownPath(file)}` +
+      problems.push({
+        key: [...at, "find"],
+        message:
+          `find ${shown(find)} matches ${times(found)} in ${shownPath(file)}` +
           (left === found ? "" : ` (${times(left)} after the mutant's earlier edits)`),
-      );
+      });
     else if (find === replace)
-      problems.push(`replace equals find ${shown(find)} in ${shownPath(file)}`);
+      problems.push({
+        key: [...at, "replace"],
+        message: `replace equals find ${shown(find)} in ${shownPath(file)}`,
+      });
     else {
       const at = current.indexOf(find);
       applied.set(source.realPath, {

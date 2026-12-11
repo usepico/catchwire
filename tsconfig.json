@@ -29,7 +29,6 @@
           "@effect/platform-bun",
           "@effect/vitest",
           "effect/cli",
-          "effect/encoding/Toml",
           "effect/FileSystem",
           "effect/Glob",
           "effect/Path",

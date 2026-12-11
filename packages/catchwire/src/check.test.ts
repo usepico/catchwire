@@ -38,9 +38,9 @@ catcher = { test = "src/add.test.ts", title = "adds" }
         ).toStrictEqual({
           code: 1,
           stdout: [
-            'mutants/add.toml: "one": find "a * b" matches 0 times in src/add.ts',
-            'mutants/add.toml: "two": find "a / b" matches 0 times in src/add.ts',
-            'mutants/add.toml: "three": find "a % b" matches 0 times in src/add.ts',
+            'mutants/add.toml:4: "one": find "a * b" matches 0 times in src/add.ts',
+            'mutants/add.toml:11: "two": find "a / b" matches 0 times in src/add.ts',
+            'mutants/add.toml:18: "three": find "a % b" matches 0 times in src/add.ts',
             "3 problems in 1 catalog",
             "",
           ].join("\n"),
@@ -61,7 +61,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
         expect(result).toStrictEqual({
           code: 1,
           stdout:
-            'catchwire.toml: catalog glob "other/*.toml" matches no file\n1 problem in catchwire.toml\n',
+            'catchwire.toml:1: catalog glob "other/*.toml" matches no file\n1 problem in catchwire.toml\n',
           stderr: "",
         });
       }),
@@ -81,7 +81,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
         expect(result).toStrictEqual({
           code: 1,
           stdout:
-            'catchwire.toml: catalog glob "other/*.toml" matches no file\n1 problem in catchwire.toml\n',
+            'catchwire.toml:1: catalog glob "other/*.toml" matches no file\n1 problem in catchwire.toml\n',
           stderr: "",
         });
       }),
@@ -127,7 +127,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
         expect(result).toStrictEqual({
           code: 2,
           stdout: "",
-          stderr: 'catchwire.toml: unknown key "harness.vitest.test"\n',
+          stderr: 'catchwire.toml:4: unknown key "harness.vitest.test"\n',
         });
       }),
     );
@@ -145,7 +145,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
           code: 2,
           stdout: "",
           stderr:
-            'catchwire.toml: "catalogs[1]": "../*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
+            'catchwire.toml:1: "catalogs[1]": "../*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
         });
       }),
     );
@@ -163,7 +163,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
           code: 2,
           stdout: "",
           stderr:
-            'catchwire.toml: "catalogs[0]": "{../other,mutants}/*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
+            'catchwire.toml:1: "catalogs[0]": "{../other,mutants}/*.toml" has a ".." segment or an escaped "/"; write it relative to the repo root\n',
         });
       }),
     );
@@ -194,7 +194,7 @@ catcher = { test = "src/add.test.ts", title = "adds" }
           ),
         });
         expect(result.code).toBe(2);
-        expect(result.stderr).toMatch(/^catchwire\.toml: "harness\.vitest\.command": /u);
+        expect(result.stderr).toMatch(/^catchwire\.toml:5: "harness\.vitest\.command": /u);
       }),
     );
 
