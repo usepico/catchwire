@@ -115,10 +115,39 @@ close = ["rm", "-rf", "${copies}/{name}"]
       }),
     );
 
+    it.effect(
+      "opens the copies after the first at once",
+      () =>
+        Effect.gen(function* () {
+          const copies = yield* scratchDirectory;
+          const meetings = yield* scratchDirectory;
+          const meet = `case {name} in *-1) ;; *) touch "$1/{name}"; i=0; while [ $(ls "$1" | wc -l) -lt 2 ]; do i=$((i+1)); [ $i -gt 100 ] && exit 1; sleep 0.05; done ;; esac`;
+          const copy = `
+[copy]
+open = ["sh", "-c", '${meet}; cp -R . "$0/{name}" && echo "$0/{name}"', "${copies}", "${meetings}"]
+close = ["rm", "-rf", "${copies}/{name}"]
+`;
+          const result = yield* runWith(
+            fakeRepo(
+              [
+                fakeMutant("the value is one", { title: "expect 1" }),
+                fakeMutant("the value is one, again", { title: "expect 1", replace: "3" }),
+                fakeMutant("the value is one, once more", { title: "expect 1", replace: "4" }),
+              ],
+              fakeConfig([], copy),
+            ),
+            ["--jobs", "3"],
+          );
+          expect(result).toMatchObject({ code: 0, stderr: "" });
+        }),
+      15_000,
+    );
+
     it.effect("defaults to half the CPUs, and at least one worker", () =>
       Effect.gen(function* () {
         const cwds = yield* logFile("cwds");
-        const mutants = Array.from({ length: 12 }, (_, index) =>
+        const half = Math.max(1, Math.floor(navigator.hardwareConcurrency / 2));
+        const mutants = Array.from({ length: half + 1 }, (_, index) =>
           fakeMutant(`the value is one, take ${index}`, {
             title: "after 300ms: expect 1",
             replace: String(index + 2),
@@ -126,8 +155,7 @@ close = ["rm", "-rf", "${copies}/{name}"]
         );
         const result = yield* runWith(fakeRepo(mutants, fakeConfig([`--cwds=${cwds}`])), []);
         expect(result.code).toBe(0);
-        const half = Math.max(1, Math.floor(navigator.hardwareConcurrency / 2));
-        expect(new Set(yield* logLines(cwds)).size).toBe(Math.min(half, 12));
+        expect(new Set(yield* logLines(cwds)).size).toBe(half);
       }),
     );
 

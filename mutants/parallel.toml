@@ -27,7 +27,7 @@ catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens
 id = "--jobs defaults to half the CPUs"
 file = "packages/catchwire/src/run-command.ts"
 find = "Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))"
-replace = "1"
+replace = "Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)) + 1"
 catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "defaults to half the CPUs, and at least one worker" }
 
 [[mutant]]
@@ -180,3 +180,10 @@ catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "close
 [[mutant.also]]
 find = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n"
 replace = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n    yield* closeStaleCopies(directory).pipe(\n      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),\n    );\n"
+
+[[mutant]]
+id = "the workers' copies open at once"
+file = "packages/catchwire/src/repo-copy.ts"
+find = "concurrency: \"unbounded\",\n              discard: false,"
+replace = "concurrency: 1,\n              discard: false,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens the copies after the first at once" }
