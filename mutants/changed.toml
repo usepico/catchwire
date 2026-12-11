@@ -161,3 +161,31 @@ file = "packages/catchwire/src/run-command.ts"
 find = "selects: ({ catalog }) => inCatalogs(catalog),"
 replace = "selects: () => true,"
 catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "runs only the mutants of the catalogs under the given paths" }
+
+[[mutant]]
+id = "changed reports the catalog problems before it decides there is nothing to check"
+file = "packages/catchwire/src/changed-command.ts"
+find = "if (checked.problems.length > 0) return yield* reportProblems(checked);"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "prints the catalog problems as check does and exits 1, with nothing else to check" }
+
+[[mutant]]
+id = "a zero-width match of an ignore pattern quiets the line it is on"
+file = "packages/catchwire/src/changed-rules.ts"
+find = 'match === "" ? "\0" :'
+replace = 'match === "" ? "" :'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "quiets a line that a zero-width match of an ignore pattern starts on" }
+
+[[mutant]]
+id = "catchwire's import pattern ends at the module name, so code after an import without a semicolon counts"
+file = "catchwire.toml"
+find = '''[^;'"=]*?['"][^'"\n]*['"]'''
+replace = '''[^;]*;'''
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
+
+[[mutant]]
+id = "catchwire's export-from pattern ends at the module name, so code after it counts"
+file = "catchwire.toml"
+find = '''\s*from\s*['"][^'"\n]*['"]'''
+replace = '''\s*from\s[^;]*;'''
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }

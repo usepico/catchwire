@@ -42,7 +42,7 @@ export const catalogPaths = (root: string, patterns: ReadonlyArray<string>, line
     return { paths: [...paths], problems };
   });
 
-export const readCatalog = (root: string, file: string) =>
+const catalog = (root: string, file: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const read = yield* fileText(path.join(root, file));
@@ -62,7 +62,7 @@ export const checkRepo = (root: string, config: RepoConfig, lineOf: LineOf) =>
   Effect.gen(function* () {
     const found = yield* catalogPaths(root, config.catalogs, lineOf);
     const catalogs: ReadonlyArray<Catalog> = yield* Effect.forEach(found.paths, (file) =>
-      readCatalog(root, file),
+      catalog(root, file),
     );
     const mutants = catalogs.flatMap(mutantsOf);
     const files = yield* filesOf(root, mutants);

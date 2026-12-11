@@ -77,7 +77,7 @@ source = ["src/**/*.ts"] # the source files
 exclude = ["src/generated/**"] # optional: files the source globs match that are not source
 ignore = [
   '^\s*//',
-  '^\s*import\s[^;]*;',
+  '''^\s*import[\s{][^;'"=]*?['"][^'"\n]*['"]''',
 ] # optional: lines a match of one of these touches are not code
 ```
 
@@ -343,8 +343,9 @@ and a run that would have exited 0 exits 2. The ledger is in
 
 `changed <base>` is the check a repo runs on each pull request: every source file that gained code
 needs an added or changed mutant whose `file` is that source file, and every added or changed
-mutant must be caught. It prints the source files that have no such mutant, a summary, and then
-runs the added and changed mutants exactly as [`catchwire run`](#catchwire-run) does, with the
+mutant must be caught. It first applies every `check` rule to the working tree, and a problem
+prints and exits as in `check`, so a broken catalog never passes as nothing to check. Then it
+prints the source files that have no such mutant, a summary, and runs the added and changed mutants exactly as [`catchwire run`](#catchwire-run) does, with the
 same copy, harnesses, verdict lines and run summary. The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
 in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts), and the git reads are in
@@ -370,9 +371,12 @@ $ echo $?
   catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
   and `changed` checks only the added and changed mutants.
 - A source file gained code when one of its added lines is not blank and no match of an `ignore`
-  pattern touches it. catchwire matches each pattern against the file's whole text, so `^` is the
-  start of any line and a match can span lines: `^\s*//` quiets a comment line, and
-  `^\s*import\s[^;]*;` every line of an import list. catchwire knows no language, so a repo
+  pattern touches it; a match of no characters touches the line it is on. catchwire matches each
+  pattern against the file's whole text, so `^` is the start of any line and a match can span
+  lines: `^\s*//` quiets a comment line, and `^\s*import[\s{][^;'"=]*?['"][^'"\n]*['"]` every line
+  of an import, up to the line of its module name, so code after an import without a semicolon
+  still counts. A match that touches part of a line quiets the whole line. catchwire knows no
+  language, so a repo
   quiets its own comments and imports this way; pico's tool parses TypeScript for it instead.
   Patterns matched one line at a time missed multi-line export lists in 4 of 12 pico merges, which
   is why a match may span lines.
@@ -381,12 +385,12 @@ $ echo $?
   `./src/add.ts` and `src/add.ts` are the same file, and a mutant whose `replace` changed runs again.
   A mutant in a renamed catalog counts as added.
 
-| Exit code | Meaning                                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every source file that gained code has an added or changed mutant, and every such mutant is caught; or there is nothing to check         |
-| 1         | a source file that gained code has no added or changed mutant, or the run of the added and changed mutants exits 1 as `run` would        |
-| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run` |
-| 130       | the run was interrupted                                                                                                                  |
+| Exit code | Meaning                                                                                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every source file that gained code has an added or changed mutant, and every such mutant is caught; or there is nothing to check                           |
+| 1         | `check` finds a problem, a source file that gained code has no added or changed mutant, or the run of the added and changed mutants exits 1 as `run` would |
+| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run`                   |
+| 130       | the run was interrupted                                                                                                                                    |
 
 When no source file gained code and no mutant was added or changed, `changed` prints `no source file
 gained code since <base> and no mutant was added or changed, so there is nothing to check` and

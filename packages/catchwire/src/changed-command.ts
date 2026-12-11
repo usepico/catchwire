@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import { addedMutants, codeRule, sourceRule, uncovered } from "./changed-rules.ts";
 import { addedLines, catalogsAt, changeSince } from "./git-change.ts";
 import { shownPath } from "./problem.ts";
-import { catalogPaths, readCatalog } from "./repo-check.ts";
+import { checkRepo, reportProblems } from "./repo-check.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
 import { RunFailed, runMutants } from "./run-command.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
@@ -41,10 +41,9 @@ const changed = ({ base }: { readonly base: string }) =>
       (file) => Effect.map(addedLines(change.since, file), gainsCode),
       { concurrency: 8 },
     );
-    const head = yield* Effect.forEach(
-      (yield* catalogPaths(".", config.catalogs, lineOf)).paths,
-      (file) => readCatalog(".", file),
-    );
+    const checked = yield* checkRepo(".", config, lineOf);
+    if (checked.problems.length > 0) return yield* reportProblems(checked);
+    const head = checked.catalogs;
     const added = addedMutants(
       head,
       yield* catalogsAt(

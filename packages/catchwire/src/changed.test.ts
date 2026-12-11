@@ -1,7 +1,12 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Toml from "effect/encoding/Toml";
 import * as Effect from "effect/Effect";
-import { writeTree } from "../test/example-repo.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import { catchwire, writeTree } from "../test/example-repo.ts";
 import { fakeConfig, fakeHarness } from "../test/fake-harness.ts";
 import { branchedRepo, changedIn, commitTree, git } from "../test/git-repo.ts";
 
@@ -47,6 +52,16 @@ const uncoveredAdd = lines(
   "src/add.ts: gained code, and no added or changed mutant names it as its file",
   "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed",
 );
+
+const ownIgnore = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(path.join(import.meta.dirname, "../../../catchwire.toml"));
+  const { changed } = yield* Schema.decodeUnknownEffect(
+    Schema.Struct({ changed: Schema.Struct({ ignore: Schema.Array(Schema.String) }) }),
+  )(Result.getOrThrow(Toml.parse(text)));
+  return changed.ignore;
+});
 
 const nothing =
   "no source file gained code since main and no mutant was added or changed, so there is nothing to check\n";
@@ -126,6 +141,91 @@ describe("catchwire changed", () => {
             "src/add.ts": `${addSource}export {\n  add as plus,\n  add as sum,\n} from "./add.ts";\n`,
           });
           expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+        }),
+    );
+
+    it.effect("quiets a line that a zero-width match of an ignore pattern starts on", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo({
+          ...base,
+          "catchwire.toml": changedConfig("source = [\"src/**/*.ts\"]\nignore = ['^(?=\\s*//)']"),
+        });
+        yield* commitTree(root, { "src/add.ts": `${addSource}// note\n` });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("with catchwire's own ignore patterns, quiets imports and comments but no code", () =>
+      Effect.gen(function* () {
+        const ignore = (yield* ownIgnore).map((pattern) => JSON.stringify(pattern)).join(", ");
+        const root = yield* branchedRepo({
+          ...base,
+          "catchwire.toml": changedConfig(`source = ["src/**/*.ts"]\nignore = [${ignore}]`),
+        });
+        yield* commitTree(root, {
+          "src/quiet.ts": [
+            "// a comment",
+            "/* a block",
+            "   comment */",
+            'import type { A } from "./a.ts";',
+            "import {",
+            "  add,",
+            "  one,",
+            '} from "./add.ts";',
+            'import "./setup.ts"',
+            'export * from "./one.ts";',
+            'export * as all from "./one.ts"',
+            "export {",
+            "  add as plus,",
+            '} from "./add.ts";',
+            "",
+          ].join("\n"),
+          "src/twice.ts":
+            'import { add } from "./add.ts"\nexport const twice = (a: number) => add(a, a)\n',
+          "src/required.ts": 'import add = require("./add.ts");\n',
+          "src/listed.ts": "const plus = 1;\nexport { plus };\n",
+          "src/again.ts": 'export * from "./one.ts"\nexport const again = 1;\n',
+        });
+        expect(yield* changedIn(root)).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            "src/again.ts: gained code, and no added or changed mutant names it as its file",
+            "src/listed.ts: gained code, and no added or changed mutant names it as its file",
+            "src/required.ts: gained code, and no added or changed mutant names it as its file",
+            "src/twice.ts: gained code, and no added or changed mutant names it as its file",
+            "4 source files gained code since main, 4 with no added or changed mutant; 0 mutants added or changed",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect(
+      "prints the catalog problems as check does and exits 1, with nothing else to check",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          yield* commitTree(root, {
+            "mutants/add.toml":
+              [sumMutant, namedMutant].join("\n") +
+              '\n[[mutant]]\nid = "sub subtracts"\nfile = "src/add.ts"\nfind = "a + b"\nreplace = "a - b"\n',
+            "mutants/broken.toml": "[[mutant]\n",
+          });
+          const expected = lines(
+            'mutants/add.toml:15: "sub subtracts": missing key "catcher"',
+            "mutants/broken.toml: not valid TOML: X",
+            "2 problems in 2 catalogs",
+          );
+          const shown = ({ code, stdout }: { code: number; stdout: string }) => [
+            code,
+            stdout.replace(/not valid TOML: .*/u, "not valid TOML: X"),
+          ];
+          expect(
+            [yield* changedIn(root), yield* catchwire(root, "check")].map(shown),
+          ).toStrictEqual([
+            [1, expected],
+            [1, expected],
+          ]);
         }),
     );
 

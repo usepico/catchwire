@@ -21,7 +21,9 @@ export const sourceRule = ({ changed, catalogs, harness }: RepoConfig) => {
 };
 
 const touchedLines = (text: string, pattern: RegExp): ReadonlySet<number> => {
-  const marked = text.replace(pattern, (match) => match.replace(/[^\n]/gu, "\0"));
+  const marked = text.replace(pattern, (match) =>
+    match === "" ? "\0" : match.replace(/[^\n]/gu, "\0"),
+  );
   return new Set(
     marked.split("\n").flatMap((line, index) => (line.includes("\0") ? [index + 1] : [])),
   );
