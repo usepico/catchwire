@@ -366,8 +366,9 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   the core stops a harness, it first lists the harness's descendants by parent pid, and after the
   group kill it sends SIGKILL to those still running (`closeTree` in
   [`harness-process.ts`](../packages/catchwire/src/harness-process.ts)). A process that left the
-  harness's tree before the core stops the harness, such as a daemon that forked twice or a child
-  a finished test left behind, is out of reach.
+  harness's tree before the core stops the harness, such as a daemon that forked twice, a child a
+  finished test left behind, or a process a harness starts and abandons while it shuts down, is out
+  of reach.
 - A line the harness writes when no request waits for a reply breaks the protocol. Before the next
   request, the core stops the harness and the run that needed it is broken. After the last reply,
   the core prints the first such line with the count of them, and the run exits 1.
