@@ -44,12 +44,10 @@ const changed = ({ base }: { readonly base: string }) =>
     const checked = yield* checkRepo(".", config, lineOf);
     if (checked.problems.length > 0) return yield* reportProblems(checked);
     const head = checked.catalogs;
+    const headPaths = new Set(head.map(({ path }) => path));
     const added = addedMutants(
       head,
-      yield* catalogsAt(
-        change.since,
-        head.map(({ path }) => path),
-      ),
+      yield* catalogsAt(change.since, (path) => headPaths.has(path)),
     );
     const missing = uncovered(
       gained.map(({ to }) => to),

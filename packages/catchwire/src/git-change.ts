@@ -41,11 +41,23 @@ const touched = (nameStatus: string): ReadonlyArray<Touched> => {
   return files;
 };
 
-export const changeSince = (base: string) =>
+export const changeSince = (base: string, head?: string) =>
   Effect.gen(function* () {
-    const since = (yield* git(["merge-base", base, "HEAD"])).trim();
-    const tracked = touched(yield* git(["diff", "-z", "--name-status", "-M", since]));
-    const untracked = nul(yield* git(["ls-files", "-z", "--others", "--exclude-standard"]));
+    const since = (yield* git(["merge-base", base, head ?? "HEAD"])).trim();
+    const tracked = touched(
+      yield* git([
+        "diff",
+        "-z",
+        "--name-status",
+        "-M",
+        since,
+        ...(head === undefined ? [] : [head]),
+      ]),
+    );
+    const untracked =
+      head === undefined
+        ? nul(yield* git(["ls-files", "-z", "--others", "--exclude-standard"]))
+        : [];
     return {
       since,
       files: [...tracked, ...untracked.map((to) => ({ from: undefined, to }))],
@@ -82,15 +94,17 @@ export const addedLines = (since: string, { from, to }: Touched) =>
     return { text, added: addedLineNumbers(patch) };
   });
 
-export const catalogsAt = (since: string, paths: ReadonlyArray<string>) =>
+export const commitOf = (rev: string) =>
+  Effect.map(git(["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]), (out) =>
+    out.trim(),
+  );
+
+export const fileAt = (rev: string, path: string) => git(["cat-file", "blob", `${rev}:${path}`]);
+
+export const catalogsAt = (rev: string, isCatalog: (path: string) => boolean) =>
   Effect.gen(function* () {
-    const atBase = new Set(nul(yield* git(["ls-tree", "-r", "-z", "--name-only", since])));
     const catalogs = new Map<string, Catalog>();
-    for (const path of paths)
-      if (atBase.has(path))
-        catalogs.set(
-          path,
-          parseCatalog(path, yield* git(["cat-file", "blob", `${since}:${path}`])),
-        );
+    for (const path of nul(yield* git(["ls-tree", "-r", "-z", "--name-only", rev])))
+      if (isCatalog(path)) catalogs.set(path, parseCatalog(path, yield* fileAt(rev, path)));
     return catalogs;
   });
