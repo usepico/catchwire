@@ -5,12 +5,29 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { catchwireRun, harness, harnessMain, parsed, vitestRepo } from "../test/harness-session.ts";
+import {
+  catchwireRun,
+  exampleRepo,
+  harness,
+  harnessMain,
+  parsed,
+  vitestRepo,
+} from "../test/harness-session.ts";
 
 const tsconfig = JSON.stringify({
   compilerOptions: { strict: true, noEmit: true, module: "preserve", target: "esnext", types: [] },
   include: ["src", "lib"],
 });
+
+// TypeScript 5.9 prints pretty diagnostics even to a pipe when tsconfig sets "pretty": true,
+// unless the command line says --pretty false; this stands in for it.
+const tsc5WithPrettyConfig = `#!/bin/sh
+case " $* " in
+  *" --pretty false "*) echo "src/kind.ts(7,10): error TS2678: Type '\\"b\\"' is not comparable to type '\\"a\\"'." ;;
+  *) printf '\\033[96msrc/kind.ts\\033[0m:\\033[93m7\\033[0m:\\033[93m10\\033[0m - \\033[91merror\\033[0m TS2678: Type...\\n' ;;
+esac
+exit 2
+`;
 
 const kind = `export type Kind = "a" | "b";
 
@@ -68,6 +85,25 @@ describe("catchwire-command tsc", () => {
             reply: { id: 1, status: "passed" },
             code: 0,
             stderr: "",
+          });
+        }),
+      timeoutForTscRuns,
+    );
+
+    it.effect(
+      "asks tsc for plain output when the repo's tsconfig asks for pretty output",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* exampleRepo({ "node_modules/.bin/tsc": tsc5WithPrettyConfig });
+          yield* fs.chmod(`${root}/node_modules/.bin/tsc`, 0o755);
+          expect(yield* ask(root)).toMatchObject({
+            reply: {
+              status: "failed",
+              reason: "diagnostic",
+              diagnostics: [{ file: "src/kind.ts", line: 7 }],
+            },
+            code: 0,
           });
         }),
       timeoutForTscRuns,

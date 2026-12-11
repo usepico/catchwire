@@ -9,7 +9,7 @@ import { killTree } from "./process-tree.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
 import { outputTail } from "./test-command.ts";
 
-export const defaultTscCommand = ["tsc", "--noEmit"] as const;
+export const defaultTscCommand = ["tsc", "--noEmit", "--pretty", "false"] as const;
 
 const tscError = /^(.+?)\((\d+),\d+\): (error TS\d+: .*)$/gmu;
 

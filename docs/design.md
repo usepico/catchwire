@@ -554,9 +554,10 @@ command and keep the end of its output through `runTestCommand` in
 
 `catchwire-command tsc [-- <command>...]` is its type-checker preset, in
 [`tsc-preset.ts`](../packages/harness-command/src/tsc-preset.ts). For each request it runs the
-command, `tsc --noEmit` by default, found through `node_modules/.bin`, and ignores `test`, `title`
-and `changed`. It reads stdout and stderr, each on its own so a write to one cannot split a line
-of the other, for lines of the form
+command, `tsc --noEmit --pretty false` by default, found through `node_modules/.bin`, and ignores
+`test`, `title` and `changed`. A tsconfig with `"pretty": true` makes TypeScript 5 print pretty
+diagnostics even to a pipe, and `--pretty false` overrides it. It reads stdout and stderr, each on
+its own so a write to one cannot split a line of the other, for lines of the form
 `path(line,col): error TS<n>: <message>`, the form tsc prints, with pico's pattern
 `^(.+?)\((\d+),\d+\): (error TS\d+: .*)$`:
 

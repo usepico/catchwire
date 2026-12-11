@@ -179,3 +179,10 @@ file = "packages/harness-command/src/serve.ts"
 find = "      readonly diagnostics?: ReadonlyArray<Diagnostic>;\n"
 replace = ""
 catcher = { test = "packages/harness-command/src", harness = "typecheck" }
+
+[[mutant]]
+id = "catchwire-command tsc asks tsc for plain output by default"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = '"--noEmit", "--pretty", "false"]'
+replace = '"--noEmit"]'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "asks tsc for plain output" }
