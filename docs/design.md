@@ -419,7 +419,7 @@ group of its own does not outlive a core that was killed with SIGKILL.
 [`nextest-preset.ts`](../packages/harness-command/src/nextest-preset.ts). For each request it runs
 
 ```text
-<launcher> --manifest-path <package manifest> --package <package name> --tool-config-file catchwire:<temporary file> --profile catchwire --no-tests=pass -E test(~<title with escapes>)
+<launcher> --manifest-path <package manifest> --package <package name> --tool-config-file catchwire:<temporary file> --profile catchwire --no-tests=pass --ignore-default-filter -E test(~<title with escapes>)
 ```
 
 The launcher defaults to `cargo nextest run`; a repo that starts nextest another way names its
@@ -432,14 +432,17 @@ never both run. The preset runs every test binary of that package; it does not n
 run to the binary that holds the file, such as one integration test in `tests/`. The temporary tool
 config defines the profile `catchwire`, whose `junit.path` is a temporary file. nextest ranks a
 `--tool-config-file` below the repo's own `.config/nextest.toml`, so a repo needs no nextest config
-for catchwire, and its default profile, such as a `slow-timeout`, still applies. A repo that
+for catchwire, and its default profile, such as a `slow-timeout`, still applies. Its
+`default-filter` does not: a catcher names its test, so `--ignore-default-filter` keeps a filter
+that leaves out slow tests from hiding it. A repo that
 defines its own `[profile.catchwire]` outranks the preset's profile, including its `junit.path`. The title becomes
 nextest's contains matcher with every character other than a letter, a digit, `_` and `:` written
 as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
 
 The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
 `assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`
-with a message of its own panics with that message and counts as `thrown`. nextest's own
+with a message of its own panics with that message and counts as `thrown`, and a `panic!` whose
+message starts with `assertion` counts as an `assertion`. nextest's own
 `slow-timeout` termination is a `timeout`, and any other failure is `thrown`. A title that matches
 no test, or only `#[ignore]` tests, is `not-found`: nextest reports neither, so the preset never
 replies `skipped`. nextest writes a report for every run that gets as far as running tests, one that

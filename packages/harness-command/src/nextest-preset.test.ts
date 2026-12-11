@@ -53,11 +53,15 @@ mod tests {
 }
 `;
 
-// The repo's own nextest config still applies under the preset's profile.
+// The repo's own nextest config still applies under the preset's profile, except its
+// default-filter: a catcher names its test, so a filter that hides tests must not hide it.
 const crate = {
   "Cargo.toml": manifest("example"),
   "src/lib.rs": lib,
-  ".config/nextest.toml": `[[profile.default.overrides]]
+  ".config/nextest.toml": `[profile.default]
+default-filter = "not test(adds)"
+
+[[profile.default.overrides]]
 filter = "test(sleeps)"
 slow-timeout = { period = "500ms", terminate-after = 2 }
 `,

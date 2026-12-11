@@ -181,6 +181,13 @@ replace = ''
 catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
 
 [[mutant]]
+id = "catchwire-command nextest runs the catcher even when the repo's default-filter leaves it out"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '"--ignore-default-filter",'
+replace = ''
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
 id = "catchwire-command nextest runs only the package that holds the catcher's file"
 file = "packages/harness-command/src/nextest-preset.ts"
 find = '''

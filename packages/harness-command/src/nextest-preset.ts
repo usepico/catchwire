@@ -83,6 +83,7 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
       "--profile",
       "catchwire",
       "--no-tests=pass",
+      "--ignore-default-filter",
       "-E",
       `test(~${literalMatcher(run.title)})`,
     ]);
