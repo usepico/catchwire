@@ -38,10 +38,16 @@ const partsChanged = (base: Mutant, head: Mutant): ReadonlyArray<Part> => [
   ...(Equal.equals(base.catcher, head.catcher) ? [] : ["catcher" as const]),
 ];
 
+interface Renamed {
+  readonly from: Planned;
+  readonly to: Planned;
+  readonly parts: ReadonlyArray<Part>;
+}
+
 export interface MutantDiff {
   readonly added: ReadonlyArray<Planned>;
   readonly removed: ReadonlyArray<Planned>;
-  readonly renamed: ReadonlyArray<{ readonly from: Planned; readonly to: Planned }>;
+  readonly renamed: ReadonlyArray<Renamed>;
   readonly changed: ReadonlyArray<{ readonly head: Planned; readonly parts: ReadonlyArray<Part> }>;
   readonly unchanged: number;
 }
@@ -59,14 +65,14 @@ const pairDiff = ({ base, head }: CatalogPair): MutantDiff => {
   });
   const added = after.filter(({ mutant }) => !byId.has(mutant.id));
   const removed = before.filter(({ mutant }) => !headIds.has(mutant.id));
-  const renamed: Array<{ readonly from: Planned; readonly to: Planned }> = [];
+  const renamed: Array<Renamed> = [];
   for (const to of added) {
     const from = removed.find(
       (candidate) =>
         !renamed.some((pair) => pair.from === candidate) &&
-        partsChanged(candidate.mutant, to.mutant).length === 0,
+        Equal.equals(candidate.mutant.edits, to.mutant.edits),
     );
-    if (from !== undefined) renamed.push({ from, to });
+    if (from !== undefined) renamed.push({ from, to, parts: partsChanged(from.mutant, to.mutant) });
   }
   return {
     added: added.filter((planned) => !renamed.some(({ to }) => to === planned)),
