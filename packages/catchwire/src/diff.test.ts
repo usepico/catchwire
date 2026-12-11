@@ -133,7 +133,11 @@ describe("catchwire diff", () => {
           "mutants/math.toml": catalog(
             sum,
             strings,
-            mutant("sub returns the difference", { find: "a - b", replace: "a * b" }),
+            mutant("sub returns the difference", {
+              find: "a - b",
+              replace: "a * b",
+              title: "sub subtracts",
+            }),
             multiplies,
           ),
         });
@@ -154,6 +158,7 @@ describe("catchwire diff", () => {
         const root = yield* branchedRepo(base);
         yield* git(root, "mv", "mutants/math.toml", "mutants/arithmetic.toml");
         yield* git(root, "commit", "-qm", "move");
+        yield* git(root, "checkout", "-q", "main");
         expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
           code: 0,
           stdout: lines(
@@ -186,7 +191,111 @@ describe("catchwire diff", () => {
     );
 
     it.effect(
-      "reads the catalogs and catchwire.toml of the head commit, not of the working tree",
+      "pairs a moved catalog with its old path, and a new catalog at that path with none",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          yield* git(root, "mv", "mutants/math.toml", "mutants/arithmetic.toml");
+          yield* writeTree(root, {
+            "mutants/math.toml": mutant("div divides", { find: "a / b", replace: "a * b" }),
+          });
+          expect(yield* catchwire(root, "diff", "main")).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              'mutants/math.toml:2: "div divides": added',
+              "1 mutant added, 0 removed, 0 renamed, 0 changed, 4 unchanged since main; the working tree has uncommitted changes, and the comparison included them",
+            ),
+            stderr: "",
+          });
+        }),
+    );
+
+    it.effect("lists renamed mutants in the head's order", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, {
+          "mutants/math.toml": catalog(
+            sum,
+            mutant("sub returns the difference", {
+              find: "a - b",
+              replace: "a + b",
+              title: "sub subtracts",
+            }),
+            mutant("add refuses strings", {
+              find: "typeof a",
+              replace: "typeof b",
+              title: "add rejects strings",
+            }),
+            multiplies,
+          ),
+        });
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            'mutants/math.toml:9: "sub returns the difference": renamed from "sub subtracts"',
+            'mutants/math.toml:16: "add refuses strings": renamed from "add rejects strings"',
+            "0 mutants added, 0 removed, 2 renamed, 0 changed, 2 unchanged in feature since main",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("pairs removed and added mutants that are equal apart from id in catalog order", () =>
+      Effect.gen(function* () {
+        const negates = { find: "-a", replace: "a", title: "negates" };
+        const root = yield* branchedRepo({
+          "catchwire.toml": config,
+          "mutants/sign.toml": catalog(
+            mutant("neg negates", negates),
+            mutant("neg flips the sign", negates),
+          ),
+        });
+        yield* commitTree(root, {
+          "mutants/sign.toml": catalog(
+            mutant("neg returns the opposite", negates),
+            mutant("neg changes the sign", negates),
+          ),
+        });
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            'mutants/sign.toml:2: "neg returns the opposite": renamed from "neg negates"',
+            'mutants/sign.toml:9: "neg changes the sign": renamed from "neg flips the sign"',
+            "0 mutants added, 0 removed, 2 renamed, 0 changed, 0 unchanged in feature since main",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("lists removed mutants in the base's catalog order", () =>
+      Effect.gen(function* () {
+        const negates = mutant("neg negates", { find: "-a", replace: "a" });
+        const root = yield* branchedRepo({
+          "catchwire.toml": config,
+          "mutants/math.toml": sum,
+          "mutants/sign.toml": catalog(
+            negates,
+            mutant("abs drops the sign", { find: "Math.abs(a)", replace: "a" }),
+          ),
+        });
+        yield* git(root, "rm", "-q", "mutants/math.toml");
+        yield* commitTree(root, { "mutants/sign.toml": negates });
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            'mutants/math.toml:2: "add returns the sum": removed',
+            'mutants/sign.toml:9: "abs drops the sign": removed',
+            "0 mutants added, 2 removed, 0 renamed, 0 changed, 1 unchanged in feature since main",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect(
+      "reads the catalogs and catchwire.toml of the head commit, and applies its globs to the base",
       () =>
         Effect.gen(function* () {
           const root = yield* branchedRepo(base);
@@ -200,8 +309,10 @@ describe("catchwire diff", () => {
           expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
             code: 0,
             stdout: lines(
-              'mutants/math.toml:23: "mul multiplies": removed',
-              "0 mutants added, 1 removed, 0 renamed, 0 changed, 3 unchanged in feature since main",
+              'catalogs/math.toml:2: "add returns the sum": added',
+              'catalogs/math.toml:9: "add rejects strings": added',
+              'catalogs/math.toml:16: "sub subtracts": added',
+              "3 mutants added, 0 removed, 0 renamed, 0 changed, 0 unchanged in feature since main",
             ),
             stderr: "",
           });
@@ -297,6 +408,46 @@ describe("catchwire diff", () => {
         expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
           ...checked,
           stdout: checked.stdout.replace(/^mutants\//mu, atBase),
+        });
+      }),
+    );
+
+    it.effect(
+      "prints a catalog in a commit that is not UTF-8 text as check does, and exits 1",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          const bytes = new TextEncoder().encode(sum.replace("sum", "sum\u0000"));
+          bytes[bytes.indexOf(0)] = 0xff;
+          yield* writeTree(root, { "mutants/math.toml": bytes });
+          const checked = yield* catchwire(root, "check");
+          expect(checked.stdout).toBe(
+            lines("mutants/math.toml: is not UTF-8 text", "1 problem in 1 catalog"),
+          );
+          yield* git(root, "commit", "-qam", "change");
+          expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+            ...checked,
+            stdout: `feature:${checked.stdout}`,
+          });
+        }),
+    );
+
+    it.effect("prints two mutants with one id as check does, and exits 1", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* writeTree(root, {
+          "mutants/math.toml": catalog(
+            sum,
+            mutant("add returns the sum", { find: "a", replace: "b" }),
+          ),
+        });
+        expect(yield* catchwire(root, "diff", "main")).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            'mutants/math.toml:9: "add returns the sum": duplicate id: another mutant at mutants/math.toml:2 has it',
+            "1 problem in 1 catalog",
+          ),
+          stderr: "",
         });
       }),
     );

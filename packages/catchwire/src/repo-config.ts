@@ -65,8 +65,10 @@ const invalid = (...problems: ReadonlyArray<Pick<Problem, "line" | "message">>) 
     problems: problems.map(({ line, message }) => `${place(configFile, line)}: ${message}`),
   });
 
-export const parseConfig = (text: string) =>
+export const parseConfig = (bytes: Uint8Array) =>
   Effect.gen(function* () {
+    const text = utf8Text(bytes);
+    if (text === undefined) return yield* invalid({ message: "is not UTF-8 text" });
     const parsed = parseToml(text);
     if (Result.isFailure(parsed))
       return yield* invalid({ message: `not valid TOML: ${parsed.failure}` });
@@ -94,7 +96,5 @@ export const repoConfig = Effect.gen(function* () {
       }),
     ),
   );
-  const text = utf8Text(bytes);
-  if (text === undefined) return yield* invalid({ message: "is not UTF-8 text" });
-  return yield* parseConfig(text);
+  return yield* parseConfig(bytes);
 });

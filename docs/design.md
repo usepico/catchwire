@@ -447,8 +447,10 @@ mutants/math.toml:16: "mul multiplies": changed (edits)
   never reads the working tree.
 - The catalog globs come from the head's `catchwire.toml`, the working tree's or the head commit's,
   and apply to both trees, as `changed` applies the working tree's globs to the base.
-- Catalogs pair by path. A catalog that git's rename detection (`git diff -M`) reports as moved
-  pairs with its old path, so moving a catalog changes no mutant. Every mutant of a catalog that
+- Catalogs pair by path, and each catalog pairs with at most one on the other side. A catalog that
+  git's rename detection (`git diff -M`) reports as moved pairs with its old path, so moving a
+  catalog changes no mutant, and a new catalog at the old path pairs with none. A moved catalog
+  whose old path the globs do not match pairs with none either. Every mutant of a catalog that
   exists only at the head is added, and every mutant of one that exists only at the base is
   removed. A mutant that moves to another catalog is removed from one and added to the other.
 - Within a pair of catalogs, mutants match by `id`, and two mutants are equal when their decoded
@@ -467,8 +469,9 @@ catalog order. A mutant whose id and edits both change is removed and added.
 
 Each entry is one line in the form `check` uses for problems: added, renamed and changed lines name
 the head's catalog and the line of the mutant's `id` there, and a removed line names the base's.
-The lines come in the order added, removed, renamed, changed, each in catalog order, then the
-summary. The words follow git: `git status` says new file, deleted, renamed and modified, `git
+The lines come in the order added, removed, renamed, changed, then the summary. Added, renamed and
+changed lines follow the head's catalogs and the order of the mutants in each; removed lines follow
+the base's. The words follow git: `git status` says new file, deleted, renamed and modified, `git
 diff` writes `rename from` in its header, and `git diff --shortstat` sums up in one line of counts.
 
 `--json` prints one JSON document on one line instead, the interface a tool that lists a pull
@@ -518,16 +521,21 @@ as for a problem. `file` is the mutant's `file`, the file of its first edit. The
 lowercase words, like the `outcome`, `reason` and `ms` of `run --json`, and the four lists are git's
 A, D, R and M.
 
-A catalog on either side that does not decode, because it is not valid TOML or has an unknown or
-missing key, prints as `check` prints it, with `check`'s summary line, and `diff` exits 1. A catalog
+A catalog on either side that does not decode, because it is not UTF-8 text, not valid TOML or has
+an unknown or missing key, prints as `check` prints it, with `check`'s summary line, and `diff`
+exits 1. So do two mutants with one id on one side, since the id would match either of them. A catalog
 read with git is named `<commit>:<path>`, the form `git grep` prints for a file in a commit: the base
 by the merge base's commit, the head by `<head>` as given. With `--json` these lines go to stderr,
 so stdout holds a JSON document or nothing.
 
+`diff`, like `changed`, reads a catalog in a commit as the blob at its path and does not follow a
+symbolic link there, so a catalog that is a link in a commit reads as its target path and does not
+decode.
+
 | Exit code | Meaning                                                                                                              |
 | --------- | -------------------------------------------------------------------------------------------------------------------- |
 | 0         | `diff` printed the diff, an empty one included                                                                       |
-| 1         | a catalog on either side does not decode                                                                             |
+| 1         | a catalog on either side does not decode, or two mutants on one side have one id                                     |
 | 2         | a `catchwire.toml` problem as in `check`, a usage error, or a git command that fails, such as a base git cannot find |
 
 ## Harness protocol

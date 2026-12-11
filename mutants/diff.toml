@@ -22,14 +22,14 @@ catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the add
 [[mutant]]
 id = "diff pairs a removed and an added mutant with equal edits and catcher as renamed"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "if (to !== undefined) renamed.push({ from, to });"
+find = "if (from !== undefined) renamed.push({ from, to });"
 replace = ""
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
 
 [[mutant]]
 id = "diff renames a mutant only when its edits and catcher are unchanged"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "partsChanged(from.mutant, candidate.mutant).length === 0,"
+find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
 replace = "true,"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and replace both change as removed and added" }
 
@@ -50,8 +50,8 @@ catcher = { test = "packages/catchwire/src/diff.test.ts", title = "compares the 
 [[mutant]]
 id = "diff follows a catalog git detects as renamed"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "base: base.get(renamedFrom.get(catalog.path) ?? catalog.path),"
-replace = "base: base.get(catalog.path),"
+find = "if (from !== undefined) return base.get(from);"
+replace = ""
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a catalog moved with git mv as no change" }
 
 [[mutant]]
@@ -73,21 +73,21 @@ id = "diff reads catchwire.toml and the catalogs of the head commit"
 file = "packages/catchwire/src/diff-command.ts"
 find = "if (head === undefined) {"
 replace = "if (head !== null) {"
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, not of the working tree" }
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, and applies its globs to the base" }
 
 [[mutant]]
 id = "diff detects renames between the base and the head commit"
 file = "packages/catchwire/src/git-change.ts"
 find = "...(head === undefined ? [] : [head])"
 replace = ""
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, not of the working tree" }
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a catalog moved with git mv as no change" }
 
 [[mutant]]
 id = "diff notes uncommitted changes in its summary only without a head"
 file = "packages/catchwire/src/diff-command.ts"
 find = "const dirty = head === undefined && (yield* hasUncommittedChanges);"
 replace = "const dirty = yield* hasUncommittedChanges;"
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, not of the working tree" }
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, and applies its globs to the base" }
 
 [[mutant]]
 id = "diff notes uncommitted changes in its summary"
@@ -154,3 +154,63 @@ find = '''
 replace = '''
         ...(head === undefined ? [] : [head]),'''
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads a head named like a file in the working tree as a commit" }
+
+[[mutant]]
+id = "diff renames a mutant only when its edits are unchanged"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
+replace = "Equal.equals(candidate.mutant.catcher, to.mutant.catcher),"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and replace both change as removed and added" }
+
+[[mutant]]
+id = "diff pairs a base catalog git detects as moved only with its new path"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "return moved.has(path) ? undefined : base.get(path);"
+replace = "return base.get(path);"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "pairs a moved catalog with its old path, and a new catalog at that path with none" }
+
+[[mutant]]
+id = "diff reads the base's catalogs with the head's catalog globs"
+file = "packages/catchwire/src/diff-command.ts"
+find = "const base = yield* catalogsAt(change.since, matcher(config.catalogs));"
+replace = """
+const base = yield* catalogsAt(
+      change.since,
+      (path) => matcher(config.catalogs)(path) || [...renamedFrom.values()].includes(path),
+    );"""
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads the catalogs and catchwire.toml of the head commit, and applies its globs to the base" }
+
+[[mutant]]
+id = "diff lists renamed mutants in the head's order"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "for (const to of added) {"
+replace = "for (const to of added.toReversed()) {"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists renamed mutants in the head's order" }
+
+[[mutant]]
+id = "diff pairs mutants that are equal apart from id in catalog order"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "const from = removed.find("
+replace = "const from = removed.findLast("
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "pairs removed and added mutants that are equal apart from id in catalog order" }
+
+[[mutant]]
+id = "diff lists removed mutants in the base's catalog order"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "removed: [...base.values()].flatMap((catalog) => byBase.get(catalog)?.removed ?? []),"
+replace = "removed: diffs.flatMap(({ diff }) => diff.removed),"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists removed mutants in the base's catalog order" }
+
+[[mutant]]
+id = "a catalog in a commit that is not UTF-8 text is a problem"
+file = "packages/catchwire/src/git-change.ts"
+find = '? unreadableCatalog(path, "is not UTF-8 text")'
+replace = "? parseCatalog(path, new TextDecoder().decode(bytes))"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints a catalog in a commit that is not UTF-8 text as check does, and exits 1" }
+
+[[mutant]]
+id = "two mutants with one id make diff exit 1"
+file = "packages/catchwire/src/diff-rules.ts"
+find = ": duplicates(catalog, index, entry.success.id).map("
+replace = ": [].map("
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints two mutants with one id as check does, and exits 1" }

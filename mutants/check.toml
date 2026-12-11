@@ -1,7 +1,7 @@
 [[mutant]]
 id = "two mutants with one id are a problem"
 file = "packages/catchwire/src/check.ts"
-find = "const seen = firstSeen.get(mutant.id);"
+find = "const seen = firstSeen.get(id);"
 replace = 'const seen = firstSeen.get("");'
 catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "fails a mutant id that two catalogs use, and names the first catalog" }
 

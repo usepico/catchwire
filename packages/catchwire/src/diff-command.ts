@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { Catalog } from "./catalog.ts";
 import { matcher } from "./changed-rules.ts";
-import { catalogPairs, decodeProblems, mutantDiff } from "./diff-rules.ts";
+import { catalogDiff, decodeProblems } from "./diff-rules.ts";
 import { diffDocument, diffLines, diffSummary, encodeDiff } from "./diff-report.ts";
 import { catalogsAt, changeSince, commitOf, fileAt } from "./git-change.ts";
 import { problemLine } from "./problem.ts";
@@ -27,7 +27,7 @@ const headCatalogs = (head: string | undefined) =>
   });
 
 const atRev = (rev: string | undefined, catalogs: Iterable<Catalog>) =>
-  [...catalogs].flatMap(decodeProblems).map((problem) => ({
+  decodeProblems([...catalogs]).map((problem) => ({
     ...problem,
     file: rev === undefined ? problem.file : `${rev}:${problem.file}`,
   }));
@@ -44,9 +44,7 @@ const diff = (options: {
     const renamedFrom = new Map(
       change.files.flatMap(({ from, to }) => (from === undefined ? [] : [[to, from] as const])),
     );
-    const isCatalog = matcher(config.catalogs);
-    const followed = new Set(catalogs.flatMap(({ path }) => renamedFrom.get(path) ?? []));
-    const base = yield* catalogsAt(change.since, (path) => isCatalog(path) || followed.has(path));
+    const base = yield* catalogsAt(change.since, matcher(config.catalogs));
     const problems = [...atRev(head, catalogs), ...atRev(change.since, base.values())];
     if (problems.length > 0) {
       const print = options.json ? Console.error : Console.log;
@@ -54,7 +52,7 @@ const diff = (options: {
       yield* print(summaryLine(problems, { mutants: 0, catalogs: 0 }));
       return yield* new ProblemsFound();
     }
-    const result = mutantDiff(catalogPairs(catalogs, base, renamedFrom));
+    const result = catalogDiff(catalogs, base, renamedFrom);
     if (options.json) {
       const sides = {
         base: change.since,

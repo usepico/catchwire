@@ -1,17 +1,21 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { type Catalog, parseCatalog } from "./catalog.ts";
-import { commandOutput } from "./command-output.ts";
+import { type Catalog, parseCatalog, unreadableCatalog } from "./catalog.ts";
+import { commandBytes, type CommandOutput, commandOutput } from "./command-output.ts";
+import { utf8Text } from "./utf8-text.ts";
 
 export class GitFailed extends Schema.TaggedError<GitFailed, { readonly brand: unique symbol }>()(
   "GitFailed",
   { message: Schema.String },
 ) {}
 
-const git = (args: ReadonlyArray<string>) =>
+const gitWith = <Stdout, E, R>(
+  output: (argv: ReadonlyArray<string>) => Effect.Effect<CommandOutput<Stdout>, E, R>,
+  args: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
-    const { code, stdout, stderr } = yield* commandOutput([
+    const { code, stdout, stderr } = yield* output([
       "git",
       "--no-optional-locks",
       "--literal-pathspecs",
@@ -21,6 +25,8 @@ const git = (args: ReadonlyArray<string>) =>
       return yield* new GitFailed({ message: `git ${args.join(" ")} failed: ${stderr.trim()}` });
     return stdout;
   });
+
+const git = (args: ReadonlyArray<string>) => gitWith(commandOutput, args);
 
 export interface Touched {
   readonly from: string | undefined;
@@ -100,12 +106,21 @@ export const commitOf = (rev: string) =>
     out.trim(),
   );
 
-export const fileAt = (rev: string, path: string) => git(["cat-file", "blob", `${rev}:${path}`]);
+export const fileAt = (rev: string, path: string) =>
+  gitWith(commandBytes, ["cat-file", "blob", `${rev}:${path}`]);
+
+const catalogAt = (rev: string, path: string) =>
+  Effect.map(fileAt(rev, path), (bytes) => {
+    const text = utf8Text(bytes);
+    return text === undefined
+      ? unreadableCatalog(path, "is not UTF-8 text")
+      : parseCatalog(path, text);
+  });
 
 export const catalogsAt = (rev: string, isCatalog: (path: string) => boolean) =>
   Effect.gen(function* () {
     const catalogs = new Map<string, Catalog>();
     for (const path of nul(yield* git(["ls-tree", "-r", "-z", "--name-only", rev])))
-      if (isCatalog(path)) catalogs.set(path, parseCatalog(path, yield* fileAt(rev, path)));
+      if (isCatalog(path)) catalogs.set(path, yield* catalogAt(rev, path));
     return catalogs;
   });

@@ -1,37 +1,32 @@
 import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
-import type { Catalog } from "./catalog.ts";
+import { type Catalog, mutantLine } from "./catalog.ts";
+import { duplicateIds } from "./check.ts";
 import type { Mutant } from "./mutant.ts";
 import type { Problem } from "./problem.ts";
 import { type Planned, plannedMutants } from "./selection.ts";
 
-export interface CatalogPair {
+interface CatalogPair {
   readonly base: Catalog | undefined;
   readonly head: Catalog | undefined;
 }
 
-export const catalogPairs = (
-  head: ReadonlyArray<Catalog>,
-  base: ReadonlyMap<string, Catalog>,
-  renamedFrom: ReadonlyMap<string, string>,
-): ReadonlyArray<CatalogPair> => {
-  const paired = head.map((catalog) => ({
-    base: base.get(renamedFrom.get(catalog.path) ?? catalog.path),
-    head: catalog,
-  }));
-  const kept = new Set(paired.map((pair) => pair.base));
-  return [
-    ...paired,
-    ...[...base.values()]
-      .filter((catalog) => !kept.has(catalog))
-      .map((catalog) => ({ base: catalog, head: undefined })),
-  ];
+export const decodeProblems = (catalogs: ReadonlyArray<Catalog>): ReadonlyArray<Problem> => {
+  const duplicates = duplicateIds();
+  return catalogs.flatMap((catalog) => [
+    ...catalog.problems,
+    ...catalog.entries.flatMap((entry, index) =>
+      Result.isFailure(entry)
+        ? entry.failure
+        : duplicates(catalog, index, entry.success.id).map(({ key, message }) => ({
+            file: catalog.path,
+            line: mutantLine(catalog, index, key),
+            mutant: entry.success.id,
+            message,
+          })),
+    ),
+  ]);
 };
-
-export const decodeProblems = (catalog: Catalog): ReadonlyArray<Problem> => [
-  ...catalog.problems,
-  ...catalog.entries.flatMap((entry) => (Result.isFailure(entry) ? entry.failure : [])),
-];
 
 export type Part = "edits" | "catcher";
 
@@ -62,13 +57,13 @@ const pairDiff = ({ base, head }: CatalogPair): MutantDiff => {
   const added = after.filter(({ mutant }) => !byId.has(mutant.id));
   const removed = before.filter(({ mutant }) => !headIds.has(mutant.id));
   const renamed: Array<{ readonly from: Planned; readonly to: Planned }> = [];
-  for (const from of removed) {
-    const to = added.find(
+  for (const to of added) {
+    const from = removed.find(
       (candidate) =>
-        !renamed.some((pair) => pair.to === candidate) &&
-        partsChanged(from.mutant, candidate.mutant).length === 0,
+        !renamed.some((pair) => pair.from === candidate) &&
+        partsChanged(candidate.mutant, to.mutant).length === 0,
     );
-    if (to !== undefined) renamed.push({ from, to });
+    if (from !== undefined) renamed.push({ from, to });
   }
   return {
     added: added.filter((planned) => !renamed.some(({ to }) => to === planned)),
@@ -79,13 +74,31 @@ const pairDiff = ({ base, head }: CatalogPair): MutantDiff => {
   };
 };
 
-export const mutantDiff = (pairs: ReadonlyArray<CatalogPair>): MutantDiff => {
-  const diffs = pairs.map(pairDiff);
+export const catalogDiff = (
+  head: ReadonlyArray<Catalog>,
+  base: ReadonlyMap<string, Catalog>,
+  renamedFrom: ReadonlyMap<string, string>,
+): MutantDiff => {
+  const moved = new Set(renamedFrom.values());
+  const baseOf = (path: string): Catalog | undefined => {
+    const from = renamedFrom.get(path);
+    if (from !== undefined) return base.get(from);
+    return moved.has(path) ? undefined : base.get(path);
+  };
+  const paired = head.map((catalog) => ({ base: baseOf(catalog.path), head: catalog }));
+  const kept = new Set(paired.map((pair) => pair.base));
+  const diffs = [
+    ...paired,
+    ...[...base.values()]
+      .filter((catalog) => !kept.has(catalog))
+      .map((catalog) => ({ base: catalog, head: undefined })),
+  ].map((pair) => ({ pair, diff: pairDiff(pair) }));
+  const byBase = new Map(diffs.map(({ pair, diff }) => [pair.base, diff]));
   return {
-    added: diffs.flatMap(({ added }) => added),
-    removed: diffs.flatMap(({ removed }) => removed),
-    renamed: diffs.flatMap(({ renamed }) => renamed),
-    changed: diffs.flatMap(({ changed }) => changed),
-    unchanged: diffs.reduce((sum, { unchanged }) => sum + unchanged, 0),
+    added: diffs.flatMap(({ diff }) => diff.added),
+    removed: [...base.values()].flatMap((catalog) => byBase.get(catalog)?.removed ?? []),
+    renamed: diffs.flatMap(({ diff }) => diff.renamed),
+    changed: diffs.flatMap(({ diff }) => diff.changed),
+    unchanged: diffs.reduce((sum, { diff }) => sum + diff.unchanged, 0),
   };
 };
