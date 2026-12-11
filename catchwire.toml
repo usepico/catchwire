@@ -14,6 +14,10 @@ command = [
   "run",
 ]
 
+[harness.typecheck]
+tests = ["packages/*/src"]
+command = ["bun", "packages/harness-command/src/main.ts", "tsc", "--", "bun", "run", "typecheck"]
+
 [changed]
 source = ["packages/*/src/**/*.ts", "scripts/*.ts"]
 ignore = [

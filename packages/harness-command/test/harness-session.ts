@@ -11,7 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-const main = `${import.meta.dirname}/../src/main.ts`;
+export const harnessMain = `${import.meta.dirname}/../src/main.ts`;
 const catchwireMain = `${import.meta.dirname}/../../catchwire/src/main.ts`;
 const workspaceModules = `${import.meta.dirname}/../../../node_modules`;
 
@@ -41,8 +41,11 @@ export const vitestRepo = (files: Readonly<Record<string, string>>) =>
 const encodeRequest = Schema.encodeSync(RunRequestLine);
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-export const request = (id: number, test: string, title: string): string =>
-  encodeRequest({ id, run: { test, title, changed: [], timeoutMs: 60000 } });
+export const request = (id: number, test: string, title?: string): string =>
+  encodeRequest({
+    id,
+    run: { test, ...(title === undefined ? {} : { title }), changed: [], timeoutMs: 60000 },
+  });
 
 export const parsed = (line: string | undefined): unknown =>
   line === undefined ? undefined : decodeJson(line);
@@ -54,7 +57,7 @@ export const harness = (cwd: string, args: ReadonlyArray<string> = ["vitest"]) =
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
     const lines = yield* Queue.unbounded<string, Cause.Done | PlatformError.PlatformError>();
     const handle = yield* spawner.spawn(
-      ChildProcess.make("bun", [main, ...args], {
+      ChildProcess.make("bun", [harnessMain, ...args], {
         cwd,
         stdin: Stream.encodeText(Stream.fromQueue(stdin)),
         forceKillAfter: "1 second",
@@ -97,9 +100,9 @@ export const killed = (pid: number) =>
     yield* handle.exitCode;
   }).pipe(Effect.scoped, Effect.ignore);
 
-export const harnessCommand: ReadonlyArray<string> = ["bun", main, "vitest"];
+export const harnessCommand: ReadonlyArray<string> = ["bun", harnessMain, "vitest"];
 
-export const nextestCommand: ReadonlyArray<string> = ["bun", main, "nextest"];
+export const nextestCommand: ReadonlyArray<string> = ["bun", harnessMain, "nextest"];
 
 // Starts the catchwire CLI in `cwd` with its own TMPDIR, so the run's copy stays out of other tests.
 export const startCatchwireRun = (cwd: string, tmp: string) =>

@@ -1,4 +1,5 @@
 import {
+  type Diagnostic,
   type FailureReason,
   HandshakeLine,
   protocolVersion,
@@ -23,7 +24,11 @@ export class CannotRun extends Schema.TaggedError<CannotRun, { readonly brand: u
 ) {}
 
 export type Outcome =
-  | { readonly status: "failed"; readonly reason: FailureReason }
+  | {
+      readonly status: "failed";
+      readonly reason: FailureReason;
+      readonly diagnostics?: ReadonlyArray<Diagnostic>;
+    }
   | { readonly status: "passed" | "skipped" | "not-found" };
 
 const encodeHandshake = Schema.encodeSync(HandshakeLine);

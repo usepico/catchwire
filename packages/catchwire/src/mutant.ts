@@ -8,11 +8,18 @@ const Edit = Schema.Struct({
   replace: Schema.String,
 });
 
-const Catcher = Schema.Struct({
+const CatalogCatcher = Schema.Struct({
   test: RepoPath,
-  title: Schema.NonEmptyString,
+  title: Schema.optionalKey(Schema.NonEmptyString),
+  lines: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
   harness: Schema.optionalKey(Schema.NonEmptyString),
-});
+}).check(
+  Schema.makeFilter(({ title, lines }) =>
+    title !== undefined && lines !== undefined
+      ? { path: ["lines"], issue: "a catcher with a title runs a test, so it pins no lines" }
+      : undefined,
+  ),
+);
 
 export const CatalogMutant = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -20,7 +27,7 @@ export const CatalogMutant = Schema.Struct({
   find: Schema.NonEmptyString,
   replace: Schema.String,
   also: Schema.optionalKey(Schema.Array(Edit)),
-  catcher: Catcher,
+  catcher: CatalogCatcher,
 });
 
 export interface Edit {
@@ -30,7 +37,22 @@ export interface Edit {
   readonly replace: string;
 }
 
-export type Catcher = typeof Catcher.Type;
+export interface TestCatcher {
+  readonly test: RepoPath;
+  readonly title: string;
+  readonly harness?: string;
+}
+
+export interface DiagnosticCatcher {
+  readonly test: RepoPath;
+  readonly lines: ReadonlyArray<string>;
+  readonly harness?: string;
+}
+
+export type Catcher = TestCatcher | DiagnosticCatcher;
+
+const catcherOf = ({ title, lines, ...where }: typeof CatalogCatcher.Type): Catcher =>
+  title === undefined ? { ...where, lines: lines ?? [] } : { ...where, title };
 
 export interface Mutant {
   readonly id: string;
@@ -51,5 +73,5 @@ export const fromCatalog = ({
     { at: [], file, find, replace },
     ...also.map((edit, index) => ({ ...edit, at: ["also", index], file: edit.file ?? file })),
   ],
-  catcher,
+  catcher: catcherOf(catcher),
 });

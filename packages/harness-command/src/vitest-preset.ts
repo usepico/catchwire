@@ -78,7 +78,7 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
       launcher,
       [
         path.join(cwd, run.test),
-        `--testNamePattern=${literalPattern(run.title)}`,
+        ...(run.title === undefined ? [] : [`--testNamePattern=${literalPattern(run.title)}`]),
         "--reporter=junit",
         `--outputFile.junit=${report}`,
       ],
@@ -95,7 +95,7 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
     const failedElsewhere = all.some(
       ({ classname, failure }) => failure !== undefined && ofOtherFile(requested, classname),
     );
-    const outcome = outcomeOf(cases, { title: run.title, code, output, failedElsewhere });
+    const outcome = outcomeOf(cases, { title: run.title ?? "", code, output, failedElsewhere });
     return outcome instanceof CannotRun ? yield* outcome : outcome;
   }).pipe(
     Effect.scoped,

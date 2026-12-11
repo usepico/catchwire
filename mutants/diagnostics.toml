@@ -1,0 +1,195 @@
+[[mutant]]
+id = "a diagnostic catcher catches a mutant only by a diagnostic under its test"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = '(test === "." || file === test || file.startsWith(`${test}/`))'
+replace = 'true'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a mutant by where the diagnostics land" }
+
+[[mutant]]
+id = "a pinned catcher catches a mutant only by a diagnostic on each pinned line"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'diagnostic.file === test && diagnostic.line === line'
+replace = 'diagnostic.file === test'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a mutant by where the diagnostics land" }
+
+[[mutant]]
+id = "a pinned line is found in the text the mutant's edits left"
+file = "packages/catchwire/src/mutant-run.ts"
+find = '(mutated.get(source.realPath)?.mutated ?? source.text)'
+replace = 'source.text'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a mutant by where the diagnostics land" }
+
+[[mutant]]
+id = "a pin matches a whole line, not a part of one"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = '(line === pin ? [index + 1] : [])'
+replace = '(line.includes(pin) ? [index + 1] : [])'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "reports a pinned line that matches no line or two" }
+
+[[mutant]]
+id = "check reports a pin that matches more than one line"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'return count === 1'
+replace = 'return count >= 1'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "reports a pinned line that matches no line or two" }
+
+[[mutant]]
+id = "check reports pinned lines in a directory"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'if (state === "directory")'
+replace = 'if (state !== state)'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "reports pinned lines in a directory" }
+
+[[mutant]]
+id = "a catcher with a title cannot pin lines"
+file = "packages/catchwire/src/mutant.ts"
+find = 'title !== undefined && lines !== undefined'
+replace = 'title === lines'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "rejects a catcher with both a title and pinned lines" }
+
+[[mutant]]
+id = "a test catcher's test must be a file"
+file = "packages/catchwire/src/check.ts"
+find = 'state === "directory" && "title" in catcher'
+replace = 'state !== state'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "still requires a test catcher's test to be a file" }
+
+[[mutant]]
+id = "a diagnostic catcher's request has no title"
+file = "packages/catchwire/src/mutant-run.ts"
+find = '...(title === undefined ? {} : { title })'
+replace = 'title: title ?? ""'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "sends no title" }
+
+[[mutant]]
+id = "catchers that differ only in their pinned lines share one baseline run"
+file = "packages/catchwire/src/mutant-run.ts"
+find = '[harness, catcher.test, titleOf(catcher)]'
+replace = '[harness, catcher.test, titleOf(catcher), "lines" in catcher ? catcher.lines.join("\n") : ""]'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "sends no title" }
+
+[[mutant]]
+id = "a catcher that fails on the unmutated source shows its first diagnostic"
+file = "packages/catchwire/src/run-report.ts"
+find = '...(diagnostic === undefined ? [] : [`  ${diagnosticText(diagnostic)}`])'
+replace = '...[]'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "stops before any mutant when a diagnostic catcher fails" }
+
+[[mutant]]
+id = "catchwire-command tsc reports each error line as a diagnostic"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = '(error TS\d+: .*)$'
+replace = '(errors TS\d+: .*)$'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic" }
+
+[[mutant]]
+id = "catchwire-command tsc reports the line of each error"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'line: Number(line),'
+replace = 'line: Number(line) + 1,'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic" }
+
+[[mutant]]
+id = "catchwire-command tsc exits when the command fails without a diagnostic"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'if (code === 0) return { status: "passed" }'
+replace = 'if (code >= 0) return { status: "passed" }'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "exits with the command's output" }
+
+[[mutant]]
+id = "the protocol has a diagnostic failure reason"
+file = "packages/protocol/src/protocol.ts"
+find = '"timeout", "diagnostic"'
+replace = '"timeout"'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic" }
+
+[[mutant]]
+id = "a diagnostic outside the repo is never under a catcher's test"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = '!isOutsideRoot(file) && '
+replace = ''
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "never counts a diagnostic outside the repo" }
+
+[[mutant]]
+id = "a pin matches a line that ends in CRLF"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'text.split(/\r?\n/u)'
+replace = 'text.split("\n")'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "matches pinned lines in a file with CRLF line endings" }
+
+[[mutant]]
+id = "catchwire-command tsc parses stdout apart from stderr"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'handle.stdout'
+replace = 'handle.all'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "parses an error line whole when the command writes to stderr" }
+
+[[mutant]]
+id = "a diagnostic's file is judged with its . and .. segments resolved"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'file: normalizedPath(diagnostic.file),'
+replace = 'file: diagnostic.file,'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a diagnostic by its path with . and .. segments resolved" }
+
+[[mutant]]
+id = "catchwire-command tsc shows the end of stdout and the end of stderr apart"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'const tails = [stdout, stderr]'
+replace = 'const tails = [`${stdout}\n${stderr}`]'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "shows the command's failure line and the end of stdout and of stderr" }
+
+[[mutant]]
+id = "catchwire-command tsc keeps its failure within the lines catchwire shows of a harness's stderr"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'outputTail(output, linesPerStream)'
+replace = 'outputTail(output)'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "shows the command's failure line and the end of stdout and of stderr" }
+
+[[mutant]]
+id = "catchwire-command vitest runs every test of the file for a request without a title"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '...(run.title === undefined ? [] : [`--testNamePattern=${literalPattern(run.title)}`]),'
+replace = '`--testNamePattern=${literalPattern(run.title ?? "")}`,'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs every test of the file for a request without a title" }
+
+[[mutant]]
+id = "check reads the test file of a catcher that pins lines"
+file = "packages/catchwire/src/repo-check.ts"
+find = '...("lines" in catcher && catcher.lines.length > 0 ? [catcher.test] : []),'
+replace = "...[],"
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "reads the pinned lines of a test file that no mutant edits" }
+
+[[mutant]]
+id = "a run that stops on a failed baseline prints the first diagnostic of each catcher"
+file = "packages/catchwire/src/run-command.ts"
+find = "baselineFailureLines(entry.mutant.catcher, baseline.reason, baseline.diagnostic)"
+replace = "baselineFailureLines(entry.mutant.catcher, baseline.reason, undefined)"
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "stops before any mutant when a diagnostic catcher fails on the unmutated source" }
+
+[[mutant]]
+id = "catchwire-command has a tsc subcommand"
+file = "packages/harness-command/src/harness-command.ts"
+find = "Command.withSubcommands([vitest, nextest, tsc])"
+replace = "Command.withSubcommands([vitest, nextest])"
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic, and passes when tsc finds none" }
+
+[[mutant]]
+id = "catchwire-command nextest runs every test of the package for a request without a title"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'run.title === undefined ? "all()" :'
+replace = 'run.title === undefined ? "test(~)" :'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs every test of the package for a request without a title" }
+
+[[mutant]]
+id = "a harness outcome can carry diagnostics"
+file = "packages/harness-command/src/serve.ts"
+find = "      readonly diagnostics?: ReadonlyArray<Diagnostic>;\n"
+replace = ""
+catcher = { test = "packages/harness-command/src", harness = "typecheck" }
+
+[[mutant]]
+id = "catchwire-command tsc asks tsc for plain output by default"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = '"--noEmit", "--pretty", "false"]'
+replace = '"--noEmit"]'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "asks tsc for plain output" }

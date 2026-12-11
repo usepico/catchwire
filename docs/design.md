@@ -17,12 +17,12 @@ sketch replaces it with links to the code.
 The repo is a bun workspace. Dependencies point one way: the core and every harness depend on the
 protocol package, and never on each other.
 
-| Package                    | npm name                                              | State                                                                                                |
-| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check`, `run` and `changed` exist                                                 |
-| `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]                           |
-| `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report; presets: `vitest`, `nextest` |
-| `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency                          |
+| Package                    | npm name                                              | State                                                                                                                          |
+| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check`, `run` and `changed` exist                                                                           |
+| `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]                                                     |
+| `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report or its type errors; presets: `vitest`, `nextest`, `tsc` |
+| `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency                                                    |
 
 [protocol]: ../packages/protocol/src/protocol.ts
 
@@ -121,6 +121,18 @@ The schema is `CatalogMutant` in [`packages/catchwire/src/mutant.ts`](../package
 read by `parseCatalog` in [`packages/catchwire/src/catalog.ts`](../packages/catchwire/src/catalog.ts).
 Unknown keys are errors here too.
 
+A catcher with a `title` names a test. A catcher without one is a diagnostic catcher: its `test` is
+a directory or a file, and a compiler's diagnostic must land in it (see
+[Diagnostic catchers](#diagnostic-catchers)). It may pin lines of a file:
+
+```toml
+catcher = { test = "src", harness = "typecheck" } # any diagnostic under src/
+catcher = { test = "src/kind.ts", harness = "typecheck", lines = ['    case "b":'] }
+```
+
+Each entry of `lines` is the whole text of one line of `test`, indentation included. A catcher with
+both `title` and `lines` is a schema problem.
+
 catchwire reads each TOML file twice, behind `parseToml` in
 [`packages/catchwire/src/toml-document.ts`](../packages/catchwire/src/toml-document.ts).
 `effect/encoding/Toml` decides whether the file is valid TOML and what its values are; its error is
@@ -216,8 +228,12 @@ Problems found:
 - a catalog that is not valid TOML, or has an unknown or missing key;
 - two mutants with the same id, in one catalog or across catalogs;
 - an edit that breaks a rule in [Edits](#edits);
-- a catcher whose test file does not exist, or whose harness cannot be chosen per
-  [Harness choice](#harness-choice). `check` only looks up the test file; it does not read it;
+- a catcher whose test does not exist, whose harness cannot be chosen per
+  [Harness choice](#harness-choice), or, for a catcher with a `title`, whose test is not a file.
+  `check` only looks up the test; it reads it only for pinned lines;
+- a catcher with `lines` whose test is a directory, or a pinned line that matches no line of the
+  test or more than one: `the pinned line "    case \"b\":" matches 2 lines in src/kind.ts`, at
+  the line of that entry of `lines`;
 - a catalog catchwire cannot read, or that is not UTF-8 text. A catalog glob counts the files it
   matches and skips directories; a match that is a dangling symbolic link is reported as a catalog
   that does not exist;
@@ -263,6 +279,15 @@ A run goes in this order:
    1 catcher fails on the unmutated source, so catchwire applied no mutant
    ```
 
+   A diagnostic catcher prints its test alone, then the first diagnostic the harness reported,
+   wherever it landed:
+
+   ```text
+   src: fails on the unmutated source (diagnostic)
+     lib/count.ts:1: error TS2322: Type 'string' is not assignable to type 'number'.
+   ```
+
+   Catchers that differ only in `lines` send the same request, so they share one baseline run.
    A catcher that runs no test, or whose harness breaks, gives its mutants that verdict without
    applying them (see [Verdicts](#verdicts)).
 
@@ -425,11 +450,16 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   name contains `title`. For vitest the full name is the describe titles and the test title joined
   as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
   against it. For a Rust test it is the test path that nextest and libtest print, such as
-  `tests::adds`, without the test binary.
+  `tests::adds`, without the test binary. A diagnostic catcher's request has no `title`; the
+  `vitest` and `nextest` presets then run every test of `test`.
 - `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
   `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
-  carries `reason`: `assertion`, `thrown`, or `timeout` when the framework's own test timeout
-  fired. `ms` is how long the run took. A harness reports what the test did and never a verdict.
+  carries `reason`: `assertion`, `thrown`, `timeout` when the framework's own test timeout
+  fired, or `diagnostic` when a compiler reported an error. `ms` is how long the run took. A
+  harness reports what the test did and never a verdict.
+- A `failed` reply may carry `diagnostics`, each `{"file": "src/kind.ts", "line": 7, "message":
+  "error TS2678: ..."}`: `file` relative to the harness's working directory, `line` counted from 1.
+  A core that predates the field ignores it, and a harness that never sends it still works.
 - Both sides ignore fields they do not know; a change of meaning bumps the version.
 - The protocol has no error message. A harness that cannot run a request writes why to stderr and
   exits. The core captures the harness's stderr, shows its last 20 lines only under a broken
@@ -464,7 +494,8 @@ request it runs
 <launcher> <copy>/<test> --testNamePattern=<title with regex characters escaped> --reporter=junit --outputFile.junit=<temporary file>
 ```
 
-The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
+A request without a title, such as a diagnostic catcher's, leaves out `--testNamePattern`, so vitest
+runs every test of the file. The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
 find it; a repo that starts vitest another way names its launcher, such as
 `-- bun --bun run vitest run`. The preset reads the status from the JUnit report, never from vitest's exit code.
 `AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError` are a `timeout`, and
@@ -504,7 +535,8 @@ such as a `slow-timeout`, still applies. Its `default-filter` does not: a catche
 `--ignore-default-filter` keeps a filter that leaves out slow tests from hiding it. A repo that
 defines its own `[profile.catchwire]` outranks the preset's profile, including its `junit.path`. The
 title becomes nextest's contains matcher with every character other than a letter, a digit, `_` and
-`:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
+`:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax. A
+request without a title gets the filter `all()`, which runs every test of the package.
 
 The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
 `assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`
@@ -519,6 +551,25 @@ its stdin closes mid-run, the preset stops nextest the way the vitest preset sto
 nextest stops the tests it started, each in a process group of its own. Both presets run their
 command and keep the end of its output through `runTestCommand` in
 [`test-command.ts`](../packages/harness-command/src/test-command.ts).
+
+`catchwire-command tsc [-- <command>...]` is its type-checker preset, in
+[`tsc-preset.ts`](../packages/harness-command/src/tsc-preset.ts). For each request it runs the
+command, `tsc --noEmit --pretty false` by default, found through `node_modules/.bin`, and ignores
+`test`, `title` and `changed`. A tsconfig with `"pretty": true` makes TypeScript 5 print pretty
+diagnostics even to a pipe, and `--pretty false` overrides it. It reads stdout and stderr, each on
+its own so a write to one cannot split a line of the other, for lines of the form
+`path(line,col): error TS<n>: <message>`, the form tsc prints, with pico's pattern
+`^(.+?)\((\d+),\d+\): (error TS\d+: .*)$`:
+
+| The command                               | The reply                                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| prints one or more such lines             | `failed`, reason `diagnostic`, with every line                                                                                                       |
+| prints none and exits 0                   | `passed`                                                                                                                                             |
+| prints none and exits with any other code | none: the preset writes the last 9 lines of stdout, then of stderr, to stderr and exits, so the run is broken and the core's 20-line tail shows both |
+
+A repo that type-checks another way names its command, such as `-- bun run typecheck`. The
+preset spawns the command itself rather than through `runTestCommand`, which keeps only the last
+64 KiB of the output, because every diagnostic counts.
 
 ## Verdicts
 
@@ -538,21 +589,58 @@ verdict:
 
 Broken means the harness crashed, broke the protocol, or did not reply within its timeout. A test
 framework's own timeout, such as vitest's 5 seconds, is `failed` with reason `timeout` and counts
-as caught, as in pico's tool.
+as caught, as in pico's tool. A diagnostic catcher's `failed` reply goes through the rules in
+[Diagnostic catchers](#diagnostic-catchers).
 
-## Compile-diagnostic catchers (sketch, PR 4)
+## Diagnostic catchers
 
-Some behaviors are pinned by the type checker rather than by a test: pico has about 100 such
-mutants. PR 4 adds a catcher kind whose harness runs a compiler (tsc, `cargo check
---message-format=json`) and reports diagnostics with file and line. The core counts such a mutant
-as caught only when an error lands on the line the catcher pins. The schema in this design has no
-such catcher yet; pico's typecheck catchers wait for PR 4.
+Some behaviors are pinned by the type checker rather than by a test: pico has 200 such mutants at
+commit `05150b7`, most of them on `// @ts-expect-error` lines of its type tests. A diagnostic
+catcher (a catcher with no `title`, see [Catalogs](#catalogs)) runs through any harness, usually
+`catchwire-command tsc`, and the core judges the diagnostics of a `failed` reply.
+`diagnosticVerdict` and `pinProblems` in
+[`diagnostic-catcher.ts`](../packages/catchwire/src/diagnostic-catcher.ts) hold the rules, ported
+from pico's `typecheckVerdict` and `catcherProblems` in `scripts/mutate-catchers.ts`:
+
+| With the mutant applied, the harness reports            | Verdict                                                     |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| a diagnostic under `test`, and one on every pinned line | caught (diagnostic)                                         |
+| diagnostics under `test`, but none on some pinned line  | survived, naming the pin and the first diagnostic in `test` |
+| diagnostics, none under `test`                          | broken, naming the first diagnostic                         |
+| `failed` without a diagnostic                           | broken                                                      |
+| `passed`                                                | survived (the harness reported no diagnostic)               |
+
+The core resolves the `.` and `..` segments of each diagnostic's file first (`normalizedPath` in
+[`repo-path.ts`](../packages/catchwire/src/repo-path.ts), as POSIX `path.normalize` does), and
+shows the resolved path in the verdict. A diagnostic is under `test` when its file is `test` or
+lies inside it; a file that then starts with `../` or `/` lies outside the repo, so it is under no
+`test`, not even `.`. A pinned line holds a
+diagnostic when the diagnostic's file is `test` and its line is the line equal to the pin, counted
+in the file as the mutant left it, so a mutant that adds lines above a pin still finds it. Lines end
+at LF or CRLF, for pins in `check` and in the verdict alike.
+
+```text
+$ catchwire run
+mutants/kind.toml:2: "a kind can be b": caught (diagnostic)
+mutants/kind.toml:9: "a kind can be b, pinned elsewhere": survived (no diagnostic on the pinned line "export const label = (kind: Kind): string => {"; the first in src/kind.ts is at src/kind.ts:7: error TS2678: Type '"b"' is not comparable to type '"a"'.)
+mutants/kind.toml:16: "a kind can be b, caught in lib": broken (every diagnostic lands outside lib, the first at src/kind.ts:7: error TS2678: Type '"b"' is not comparable to type '"a"'.)
+```
+
+Two rules differ from pico's tool on purpose:
+
+- A pin is the whole text of a line, indentation included; pico matches a pin as a part of a line.
+  A whole line cannot start to match a second line when a nearby line changes.
+- Diagnostics under `test` that miss a pinned line make the mutant survive; pico calls that an
+  error. The type checker ran and found the mutant elsewhere in the file, but not where the
+  catcher says the behavior is pinned, which is what survived means for a test catcher.
+
+Rust's `cargo check --message-format=json` has no preset yet.
 
 ## Parallel workers and `--json` (sketch, PR 5)
 
 Each worker gets its own copy of the source and its own harness process, so harnesses never see
 parallelism. `catchwire run --json` prints one result per mutant with `outcome`, `reason`
-(assertion, thrown, timeout, typecheck), and `ms`.
+(assertion, thrown, timeout, diagnostic), and `ms`.
 
 ## Mechanism and policy
 
@@ -587,7 +675,8 @@ shipyard config.
 - `bun run test:all`: vitest with `@effect/vitest`.
 - `bun run catchwire run`: catchwire runs its own catalog,
   [`mutants/*.toml`](../mutants), named by [`catchwire.toml`](../catchwire.toml), with the
-  catchwire and the harness of the checkout it runs in.
+  catchwire and the harness of the checkout it runs in. Its `typecheck` harness runs
+  `catchwire-command tsc -- bun run typecheck` for the mutants whose catcher is the type check.
 
 [`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these five commands for shipyard; the
 last is its `mutate` command.

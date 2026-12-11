@@ -25,7 +25,7 @@ const timeoutForVitestRuns = 30_000;
 
 const ask = (
   cwd: string,
-  titles: ReadonlyArray<string>,
+  titles: ReadonlyArray<string | undefined>,
   args?: ReadonlyArray<string>,
   file = "src/math.test.ts",
 ) =>
@@ -86,6 +86,38 @@ describe("catchwire-command vitest", () => {
             { id: 3, status: "passed" },
             { id: 4, status: "not-found" },
           ]);
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "runs every test of the file for a request without a title",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/pass.test.ts": `import { expect, test } from "vitest";
+
+test("adds", () => expect(1 + 1).toBe(2));
+test("subtracts", () => expect(2 - 1).toBe(1));
+`,
+            "src/fail.test.ts": `import { expect, test } from "vitest";
+
+test("adds", () => expect(1 + 1).toBe(2));
+test("subtracts", () => expect(2 - 1).toBe(0));
+`,
+          });
+          const passing = yield* ask(root, [undefined], undefined, "src/pass.test.ts");
+          expect(passing).toMatchObject({
+            replies: [{ id: 1, status: "passed" }],
+            code: 0,
+            stderr: "",
+          });
+          const failing = yield* ask(root, [undefined], undefined, "src/fail.test.ts");
+          expect(failing).toMatchObject({
+            replies: [{ id: 1, status: "failed", reason: "assertion" }],
+            code: 0,
+            stderr: "",
+          });
         }),
       timeoutForVitestRuns,
     );

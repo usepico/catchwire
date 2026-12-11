@@ -16,6 +16,8 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
 // --detach starts the process of "hang" in a process group of its own. --stubborn ignores SIGTERM.
 // --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
+// A request without a title stands for a type checker: each "<file>:<line>" line of diagnostics.txt
+// is a diagnostic, reported with a reason of "diagnostic"; with none, the request passes.
 export const fakeHarness = `
 const { appendFileSync, readFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
@@ -45,6 +47,16 @@ const handle = (line) => {
   const mutated = run.changed.length > 0;
   const reply = (status, extra = {}) => console.log(JSON.stringify({ id, status, ms: 1, note: "ignored", ...extra }));
   const title = run.title;
+  if (title === undefined) {
+    const diagnostics = readFileSync("diagnostics.txt", "utf8")
+      .split("\\n")
+      .map((line) => /^(.+):(\\d+)$/.exec(line))
+      .filter((match) => match !== null)
+      .map(([, file, line]) => ({ file, line: Number(line), column: 1, message: "error FAKE1: declared" }));
+    return diagnostics.length === 0
+      ? reply("passed")
+      : reply("failed", { reason: "diagnostic", diagnostics });
+  }
   if (mutated && title === "crash") {
     process.stderr.write("first line\\nboom\\n");
     process.exit(1);

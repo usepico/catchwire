@@ -13,7 +13,7 @@ type Text = { readonly text: string } | Unusable;
 
 export type Source = { readonly realPath: string; readonly text: string } | Unusable;
 
-export type TestFile = "exists" | Unusable;
+export type TestFile = "file" | "directory" | Unusable;
 
 export interface Files {
   readonly sources: ReadonlyMap<RepoPath, Source>;
@@ -95,9 +95,19 @@ const source = (root: string, path: string) =>
 
 const testFile = (root: string, path: string) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
     const resolved = yield* inRepo(root, path);
     if ("problem" in resolved) return resolved;
-    return (yield* notAFile(path)) ?? "exists";
+    return yield* fs.stat(path).pipe(
+      Effect.map((info): TestFile =>
+        info.type === "File"
+          ? "file"
+          : info.type === "Directory"
+            ? "directory"
+            : { problem: "is not a file" },
+      ),
+      Effect.catch((error) => Effect.succeed(unusable(error))),
+    );
   });
 
 const statesOf = <A, R>(

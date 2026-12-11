@@ -4,8 +4,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import { killTree } from "./process-tree.ts";
 
-export const outputTail = (output: string): string =>
-  output.trim().split("\n").slice(-20).join("\n");
+export const outputTail = (output: string, lines = 20): string =>
+  output.trim().split("\n").slice(-lines).join("\n");
 
 const keptBytes = 64 * 1024;
 
