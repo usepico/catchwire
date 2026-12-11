@@ -214,3 +214,10 @@ file = "packages/catchwire/src/diff-rules.ts"
 find = ": duplicates(catalog, index, entry.success.id).map("
 replace = ": [].map("
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints two mutants with one id as check does, and exits 1" }
+
+[[mutant]]
+id = "diff reads a catalog in a commit from git's output"
+file = "packages/catchwire/src/command-output.ts"
+find = "spawned(argv, cwd, Stream.mkUint8Array);"
+replace = "spawned(argv, cwd, () => Effect.succeed(new Uint8Array()));"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
