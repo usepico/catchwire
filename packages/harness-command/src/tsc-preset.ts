@@ -7,6 +7,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import { killTree } from "./process-tree.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
+import { outputTail } from "./test-command.ts";
 
 export const defaultTscCommand = ["tsc", "--noEmit"] as const;
 
@@ -18,8 +19,6 @@ export const diagnosticsOf = (output: string): ReadonlyArray<Diagnostic> =>
     line: Number(line),
     message,
   }));
-
-const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
 
 export const runTsc = (command: ReadonlyArray<string>) => () =>
   Effect.gen(function* () {
@@ -43,12 +42,12 @@ export const runTsc = (command: ReadonlyArray<string>) => () =>
       { concurrency: 3 },
     ).pipe(Effect.onInterrupt(() => killTree(handle)));
     const diagnostics = [...diagnosticsOf(stdout), ...diagnosticsOf(stderr)];
-    const output = `${stdout}\n${stderr}`;
     if (diagnostics.length > 0)
       return { status: "failed", reason: "diagnostic", diagnostics } satisfies Outcome;
     if (code === 0) return { status: "passed" } satisfies Outcome;
+    const tails = [stdout, stderr].map(outputTail).filter((tail) => tail !== "");
     return yield* new CannotRun({
-      message: `the command exited with code ${code} and reported no diagnostic: ${tail(output)}`,
+      message: `the command exited with code ${code} and reported no diagnostic: ${tails.join("\n")}`,
     });
   }).pipe(
     Effect.scoped,

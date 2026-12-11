@@ -139,6 +139,43 @@ replace = "checks/a.txt:3"
       }),
     );
 
+    it.effect("judges a diagnostic by its path with . and .. segments resolved", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(
+          repo([
+            mutant("a diagnostic that leaves the test through .. is broken", {
+              replace: "checks/../lib/b.txt:1",
+              catcher: underChecks,
+            }),
+            mutant("a diagnostic under the test through ./ catches", {
+              replace: "./checks/a.txt:1",
+              catcher: underChecks,
+            }),
+            mutant("a diagnostic on the pinned line through ./ catches", {
+              replace: "./checks/a.txt:2",
+              catcher: pinned,
+            }),
+            mutant("a diagnostic that leaves the repo through .. is broken", {
+              replace: "checks/../../outside.txt:1",
+              catcher: '{ test = ".", harness = "fake" }',
+            }),
+          ]),
+        );
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "a diagnostic that leaves the test through .. is broken": broken (every diagnostic lands outside checks, the first at lib/b.txt:1: error FAKE1: declared)',
+            'mutants/fake.toml:9: "a diagnostic under the test through ./ catches": caught (diagnostic)',
+            'mutants/fake.toml:16: "a diagnostic on the pinned line through ./ catches": caught (diagnostic)',
+            'mutants/fake.toml:23: "a diagnostic that leaves the repo through .. is broken": broken (every diagnostic lands outside ., the first at ../outside.txt:1: error FAKE1: declared)',
+            "4 mutants tested in Xs: 2 caught, 2 broken",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("finds a pinned line in a file with CRLF line endings", () =>
       Effect.gen(function* () {
         const crlf = '{ test = "checks/crlf.txt", harness = "fake", lines = ["pinned"] }';

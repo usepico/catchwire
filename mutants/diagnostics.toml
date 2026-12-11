@@ -123,3 +123,17 @@ file = "packages/harness-command/src/tsc-preset.ts"
 find = 'handle.stdout'
 replace = 'handle.all'
 catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "parses an error line whole when the command writes to stderr" }
+
+[[mutant]]
+id = "a diagnostic's file is judged with its . and .. segments resolved"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'file: normalizedPath(diagnostic.file),'
+replace = 'file: diagnostic.file,'
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a diagnostic by its path with . and .. segments resolved" }
+
+[[mutant]]
+id = "catchwire-command tsc shows the end of stdout and the end of stderr apart"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = '[stdout, stderr].map(outputTail).filter((tail) => tail !== "")'
+replace = '[outputTail(`${stdout}\n${stderr}`)]'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "keeps the end of stdout when stderr fills the end of the output" }

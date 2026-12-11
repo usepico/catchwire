@@ -118,6 +118,28 @@ describe("catchwire-command tsc", () => {
         }),
       timeoutForTscRuns,
     );
+
+    it.effect(
+      "keeps the end of stdout when stderr fills the end of the output",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "tsconfig.json": tsconfig, "src/kind.ts": kind });
+          const result = yield* ask(root, [
+            "tsc",
+            "--",
+            "sh",
+            "-c",
+            'i=1; while [ $i -le 25 ]; do echo warning-$i >&2; i=$((i+1)); done; sleep 0.3; echo "error TS5083: Cannot read file tsconfig.json."; exit 2',
+          ]);
+          const warnings = Array.from({ length: 20 }, (_, index) => `warning-${index + 6}`);
+          expect(result).toMatchObject({
+            reply: undefined,
+            code: 1,
+            stderr: `catchwire-command: the command exited with code 2 and reported no diagnostic: error TS5083: Cannot read file tsconfig.json.\n${warnings.join("\n")}\n`,
+          });
+        }),
+      timeoutForTscRuns,
+    );
   });
 });
 

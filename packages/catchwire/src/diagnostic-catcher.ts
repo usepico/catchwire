@@ -2,6 +2,7 @@ import type { Diagnostic, RunReply } from "@usepico/catchwire-protocol";
 import type { Files, TestFile } from "./files.ts";
 import type { DiagnosticCatcher } from "./mutant.ts";
 import { type Finding, quoted, shownPath } from "./problem.ts";
+import { isOutsideRoot, normalizedPath } from "./repo-path.ts";
 import type { Verdict } from "./verdict.ts";
 
 const linesEqualTo = (text: string, pin: string): ReadonlyArray<number> =>
@@ -44,8 +45,13 @@ export const pinProblems = (
 export const diagnosticText = ({ file, line, message }: Diagnostic): string =>
   `${shownPath(file)}:${line}: ${message}`;
 
-const isOutsideRoot = (file: string): boolean =>
-  file === ".." || file.startsWith("../") || file.startsWith("/");
+export const diagnosticsOf = (
+  reply: Extract<RunReply, { readonly status: "failed" }>,
+): ReadonlyArray<Diagnostic> =>
+  (reply.diagnostics ?? []).map((diagnostic) => ({
+    ...diagnostic,
+    file: normalizedPath(diagnostic.file),
+  }));
 
 const isUnder = (file: string, test: string): boolean =>
   !isOutsideRoot(file) && (test === "." || file === test || file.startsWith(`${test}/`));
@@ -55,7 +61,7 @@ export const diagnosticVerdict = (
   reply: Extract<RunReply, { readonly status: "failed" }>,
   testText: string,
 ): Verdict => {
-  const diagnostics = reply.diagnostics ?? [];
+  const diagnostics = diagnosticsOf(reply);
   const under = diagnostics.filter(({ file }) => isUnder(file, test));
   const [first] = under;
   if (first === undefined) {

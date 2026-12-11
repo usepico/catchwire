@@ -450,7 +450,8 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   name contains `title`. For vitest the full name is the describe titles and the test title joined
   as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
   against it. For a Rust test it is the test path that nextest and libtest print, such as
-  `tests::adds`, without the test binary. A diagnostic catcher's request has no `title`.
+  `tests::adds`, without the test binary. A diagnostic catcher's request has no `title`; the
+  `vitest` and `nextest` presets then run every test of `test`.
 - `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
   `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
   carries `reason`: `assertion`, `thrown`, `timeout` when the framework's own test timeout
@@ -557,13 +558,15 @@ of the other, for lines of the form
 `path(line,col): error TS<n>: <message>`, the form tsc prints, with pico's pattern
 `^(.+?)\((\d+),\d+\): (error TS\d+: .*)$`:
 
-| The command                               | The reply                                                                                    |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
-| prints one or more such lines             | `failed`, reason `diagnostic`, with every line                                               |
-| prints none and exits 0                   | `passed`                                                                                     |
-| prints none and exits with any other code | none: the preset writes the output's last 20 lines to stderr and exits, so the run is broken |
+| The command                               | The reply                                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| prints one or more such lines             | `failed`, reason `diagnostic`, with every line                                                                 |
+| prints none and exits 0                   | `passed`                                                                                                       |
+| prints none and exits with any other code | none: the preset writes the last 20 lines of stdout, then of stderr, to stderr and exits, so the run is broken |
 
-A repo that type-checks another way names its command, such as `-- bun run typecheck`.
+A repo that type-checks another way names its command, such as `-- bun run typecheck`. The
+preset spawns the command itself rather than through `runTestCommand`, which keeps only the last
+64 KiB of the output, because every diagnostic counts.
 
 ## Verdicts
 
@@ -604,8 +607,11 @@ from pico's `typecheckVerdict` and `catcherProblems` in `scripts/mutate-catchers
 | `failed` without a diagnostic                           | broken                                                      |
 | `passed`                                                | survived (the harness reported no diagnostic)               |
 
-A diagnostic is under `test` when its file is `test` or lies inside it; a file that starts with
-`../` or `/` lies outside the repo, so it is under no `test`, not even `.`. A pinned line holds a
+The core resolves the `.` and `..` segments of each diagnostic's file first (`normalizedPath` in
+[`repo-path.ts`](../packages/catchwire/src/repo-path.ts), as POSIX `path.normalize` does), and
+shows the resolved path in the verdict. A diagnostic is under `test` when its file is `test` or
+lies inside it; a file that then starts with `../` or `/` lies outside the repo, so it is under no
+`test`, not even `.`. A pinned line holds a
 diagnostic when the diagnostic's file is `test` and its line is the line equal to the pin, counted
 in the file as the mutant left it, so a mutant that adds lines above a pin still finds it. Lines end
 at LF or CRLF, for pins in `check` and in the verdict alike.

@@ -3,15 +3,21 @@ import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 import { quoted } from "./problem.ts";
 
-const segments = (path: string): ReadonlyArray<string> | undefined => {
+export const normalizedPath = (path: string): string => {
+  const rooted = path.startsWith("/");
   const kept: string[] = [];
   for (const segment of path.split("/")) {
     if (segment === "" || segment === ".") continue;
-    if (segment !== "..") kept.push(segment);
-    else if (kept.pop() === undefined) return undefined;
+    const last = kept.at(-1);
+    if (segment === ".." && last !== undefined && last !== "..") kept.pop();
+    else if (segment !== ".." || !rooted) kept.push(segment);
   }
-  return kept;
+  const joined = kept.join("/");
+  return rooted ? `/${joined}` : joined || ".";
 };
+
+export const isOutsideRoot = (path: string): boolean =>
+  path === ".." || path.startsWith("../") || path.startsWith("/");
 
 const absolute = (path: string): string | undefined =>
   path.startsWith("/")
@@ -20,7 +26,7 @@ const absolute = (path: string): string | undefined =>
 
 const pathProblem = (path: string): string | undefined =>
   absolute(path) ??
-  (segments(path) === undefined ? `${quoted(path)} is outside the repository` : undefined);
+  (isOutsideRoot(normalizedPath(path)) ? `${quoted(path)} is outside the repository` : undefined);
 
 const globProblem = (pattern: string): string | undefined => {
   const problem = absolute(pattern);
@@ -37,7 +43,7 @@ export const RepoGlob = Schema.NonEmptyString.check(Schema.makeFilter(globProble
 
 export const RepoPath = Schema.NonEmptyString.check(Schema.makeFilter(pathProblem)).pipe(
   Schema.decodeTo(Schema.String.pipe(Schema.brand("RepoPath")), {
-    decode: SchemaGetter.transform((path: string) => (segments(path) ?? []).join("/") || "."),
+    decode: SchemaGetter.transform(normalizedPath),
     encode: SchemaGetter.passthrough(),
   }),
 );

@@ -1,6 +1,7 @@
 import type { Diagnostic, FailureReason } from "@usepico/catchwire-protocol";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { diagnosticsOf } from "./diagnostic-catcher.ts";
 import { type MutatedFile, mutatedFiles } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
 import type { harnessProcesses, RunResult } from "./harness-process.ts";
@@ -47,7 +48,7 @@ const baselineOf = (result: RunResult): Baseline => {
   const { reply } = result;
   switch (reply.status) {
     case "failed":
-      return { kind: "failed", reason: reply.reason, diagnostic: reply.diagnostics?.[0] };
+      return { kind: "failed", reason: reply.reason, diagnostic: diagnosticsOf(reply)[0] };
     case "passed":
       return { kind: "passed" };
     case "skipped":
