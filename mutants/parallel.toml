@@ -150,6 +150,13 @@ replace = "const ran = yield* onWorkers(workers.slice(0, 1), firstOfEach(selecte
 catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "runs the baselines and the mutants on every worker at once" }
 
 [[mutant]]
+id = "the workers run the mutants at once"
+file = "packages/catchwire/src/run-workers.ts"
+find = "const verdicts = yield* onWorkers(\n          workers,\n"
+replace = "const verdicts = yield* onWorkers(\n          workers.slice(0, 1),\n"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "runs the baselines and the mutants on every worker at once" }
+
+[[mutant]]
 id = "a usage error leaves stdout empty"
 file = "packages/catchwire/src/catchwire.ts"
 find = "      usageOnStderr,\n"
