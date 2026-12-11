@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { place, type Problem } from "./problem.ts";
+import { place, type Problem, quoted } from "./problem.ts";
 import { RepoGlob } from "./repo-path.ts";
 import { issueFindings } from "./schema-issues.ts";
 import { parseToml } from "./toml-document.ts";
@@ -22,10 +22,28 @@ const Harness = Schema.Struct({
 
 const Copy = Schema.Struct({ open: strings, close: strings });
 
+const regexProblem = (pattern: string): string | undefined => {
+  try {
+    new RegExp(pattern, "gmu");
+    return undefined;
+  } catch (error) {
+    return `${quoted(pattern)}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+};
+
+const Changed = Schema.Struct({
+  source: globs,
+  exclude: Schema.optionalKey(globs),
+  ignore: Schema.optionalKey(
+    Schema.Array(Schema.NonEmptyString.check(Schema.makeFilter(regexProblem))),
+  ),
+});
+
 const RepoConfig = Schema.Struct({
   catalogs: globs,
   harness: Schema.Record(Schema.String, Harness),
   copy: Schema.optionalKey(Copy),
+  changed: Schema.optionalKey(Changed),
 });
 
 export type RepoConfig = typeof RepoConfig.Type;

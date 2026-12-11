@@ -1,0 +1,314 @@
+[[mutant]]
+id = "two mutants with one id are a problem"
+file = "packages/catchwire/src/check.ts"
+find = "const seen = firstSeen.get(mutant.id);"
+replace = 'const seen = firstSeen.get("");'
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "fails a mutant id that two catalogs use, and names the first catalog" }
+
+[[mutant]]
+id = "a catcher whose test does not exist is a problem"
+file = "packages/catchwire/src/check.ts"
+find = 'return state === "exists"'
+replace = "return state !== undefined"
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "fails a catcher whose test does not exist, and names the path" }
+
+[[mutant]]
+id = "a find that matches more than once is a problem"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "if (found !== 1 || left !== 1)"
+replace = "if (found === 0 || left === 0)"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails a find that matches twice" }
+
+[[mutant]]
+id = "a replace equal to its find is a problem"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "else if (find === replace)"
+replace = 'else if (find === "")'
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails an edit whose replace equals its find" }
+
+[[mutant]]
+id = "a find that an earlier edit changed names its count after the earlier edits"
+file = "packages/catchwire/src/edit-plan.ts"
+find = '(left === found ? "" :'
+replace = '(left >= 0 ? "" :'
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails an also edit whose find an earlier edit replaced" }
+
+[[mutant]]
+id = "a catcher whose test matches two harnesses is a problem"
+file = "packages/catchwire/src/harness-choice.ts"
+find = "if (matched.length === 1) return [];"
+replace = "if (matched.length >= 1) return [];"
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "fails a catcher whose test matches two harnesses, and names both" }
+
+[[mutant]]
+id = "a catcher that names an undefined harness is a problem"
+file = "packages/catchwire/src/harness-choice.ts"
+find = '''
+    return harnesses.names.includes(catcher.harness)
+      ? []'''
+replace = '''
+    return harnesses.names.length >= 0
+      ? []'''
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "fails a catcher that names a harness catchwire.toml does not define" }
+
+[[mutant]]
+id = "a catalog glob that matches no file is a problem"
+file = "packages/catchwire/src/repo-check.ts"
+find = "if (matched.length === 0)"
+replace = "if (matched.length < 0)"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 1 when a catalog glob matches no file, and names the glob" }
+
+[[mutant]]
+id = "a catalog glob counts files, not directories"
+file = "packages/catchwire/src/repo-check.ts"
+find = 'Effect.map((info) => info.type === "File"),'
+replace = "Effect.map(() => true),"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "checks only the files a catalog glob matches, not directories" }
+
+[[mutant]]
+id = "a catalog glob match that cannot be read stays, so check names it"
+file = "packages/catchwire/src/repo-check.ts"
+find = "Effect.orElseSucceed(() => true),"
+replace = "Effect.orElseSucceed(() => false),"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "names a catalog that is a dangling symlink and checks the others" }
+
+[[mutant]]
+id = "check exits 1 when it finds a problem"
+file = "packages/catchwire/src/repo-check.ts"
+find = "if (problems.length > 0) return yield* new ProblemsFound();"
+replace = ""
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 1 when a catalog glob matches no file, and names the glob" }
+
+[[mutant]]
+id = "an unknown key in catchwire.toml is an error"
+file = "packages/catchwire/src/repo-config.ts"
+find = '''
+const decode = Schema.decodeUnknownResult(RepoConfig, {
+  onExcessProperty: "error",'''
+replace = '''
+const decode = Schema.decodeUnknownResult(RepoConfig, {
+  onExcessProperty: "ignore",'''
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 and names the key when catchwire.toml has an unknown key" }
+
+[[mutant]]
+id = "an unknown key in a catalog is a problem"
+file = "packages/catchwire/src/catalog.ts"
+find = 'const options = { onExcessProperty: "error", errors: "all" } as const;'
+replace = 'const options = { onExcessProperty: "ignore", errors: "all" } as const;'
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "fails a misspelled key and names the file and the key" }
+
+[[mutant]]
+id = "an unknown top-level key in a catalog does not hide the problems of its mutants"
+file = "packages/catchwire/src/catalog.ts"
+find = "const table = decodeTable(value);"
+replace = "const table = checkTable(value);"
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "checks a catalog's mutants when the catalog has an unknown top-level key" }
+
+[[mutant]]
+id = "a mutant without an id is named by its position from 1"
+file = "packages/catchwire/src/catalog.ts"
+find = "message: `mutant ${index + 1}: ${message}`"
+replace = "message: `mutant ${index}: ${message}`"
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "names a mutant without an id by its position" }
+
+[[mutant]]
+id = "an absolute path in a catalog is a problem"
+file = "packages/catchwire/src/repo-path.ts"
+find = 'path.startsWith("/")'
+replace = 'path.startsWith("//")'
+catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an absolute edit path" }
+
+[[mutant]]
+id = "a path whose .. segments climb above the root is a problem"
+file = "packages/catchwire/src/repo-path.ts"
+find = "else if (kept.pop() === undefined) return undefined;"
+replace = "else kept.pop();"
+catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an also path that leaves the repo root" }
+
+[[mutant]]
+id = "a path whose symlink resolves outside the repo is a problem"
+file = "packages/catchwire/src/files.ts"
+find = 'relative === ".." || relative.startsWith("../") || paths.isAbsolute(relative)'
+replace = "paths.isAbsolute(relative)"
+catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an edit path whose symlink resolves outside the repo" }
+
+[[mutant]]
+id = "a file that is not UTF-8 text is a problem"
+file = "packages/catchwire/src/utf8-text.ts"
+find = "{ fatal: true }"
+replace = "{ fatal: false }"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails an edit whose file is not UTF-8 text" }
+
+[[mutant]]
+id = "a path with a control character prints as a JSON string"
+file = "packages/catchwire/src/problem.ts"
+find = "return json.slice(1, -1) === path ? path : json;"
+replace = "return path;"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "quotes a path with a newline so each problem stays on one line" }
+
+[[mutant]]
+id = "catchwire has a check command"
+file = "packages/catchwire/src/catchwire.ts"
+find = "withSubcommands([checkCommand, "
+replace = "withSubcommands(["
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "lists check in its help" }
+
+[[mutant]]
+id = "check counts the mutants and catalogs it checked"
+file = "packages/catchwire/src/summary.ts"
+find = '${count(checked.mutants, "mutant")} in'
+replace = '${count(checked.mutants + 1, "mutant")} in'
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 0 and counts the mutants when every catalog checks out" }
+
+[[mutant]]
+id = "check counts the problems it found"
+file = "packages/catchwire/src/summary.ts"
+find = '${count(problems.length, "problem")}'
+replace = '${count(files.size, "problem")}'
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "reports every problem of a run, one line each, then their count" }
+
+[[mutant]]
+id = "a missing catchwire.toml is an error that says to run catchwire from the repo root"
+file = "packages/catchwire/src/repo-config.ts"
+find = 'error.reason._tag === "NotFound"'
+replace = 'error.reason._tag === "Unknown"'
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 and names catchwire.toml when the current directory has none" }
+
+[[mutant]]
+id = "a catchwire.toml that is not UTF-8 text is an error"
+file = "packages/catchwire/src/repo-config.ts"
+find = "const text = utf8Text(bytes);"
+replace = "const text = new TextDecoder().decode(bytes);"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when catchwire.toml is not UTF-8 text" }
+
+[[mutant]]
+id = "a catalog glob that leaves the repo root is an error"
+file = "packages/catchwire/src/repo-path.ts"
+find = "export const RepoGlob = Schema.NonEmptyString.check(Schema.makeFilter(globProblem));"
+replace = "export const RepoGlob = Schema.NonEmptyString;"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when a catalog glob leaves the repo root" }
+
+[[mutant]]
+id = "an empty harness command is an error"
+file = "packages/catchwire/src/repo-config.ts"
+find = "const strings = Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1));"
+replace = "const strings = Schema.Array(Schema.NonEmptyString);"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when a harness command is empty" }
+
+[[mutant]]
+id = "a catalog that is not valid TOML is a problem"
+file = "packages/catchwire/src/catalog.ts"
+find = "if (Result.isFailure(parsed)) return unreadableCatalog(path, `not valid TOML: ${parsed.failure}`);"
+replace = 'if (Result.isFailure(parsed)) return parseCatalog(path, "mutant = []");'
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "fails a catalog that is not valid TOML, names it, and checks the others" }
+
+[[mutant]]
+id = "a catalog catchwire cannot read is a problem"
+file = "packages/catchwire/src/repo-check.ts"
+find = "? unreadableCatalog(file, read.problem)"
+replace = '? parseCatalog(file, "mutant = []")'
+catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "names a catalog it cannot read and checks the others" }
+
+[[mutant]]
+id = "a mutant without a find is a problem"
+file = "packages/catchwire/src/mutant.ts"
+find = '''
+  file: RepoPath,
+  find: Schema.NonEmptyString,'''
+replace = '''
+  file: RepoPath,
+  find: Schema.optionalKey(Schema.NonEmptyString),'''
+catcher = { test = "packages/catchwire/src/catalog-lines.test.ts", title = "points an unknown key at its line and a missing key at the mutant's header" }
+
+[[mutant]]
+id = "a problem points at the line of the key it is about"
+file = "packages/catchwire/src/catalog.ts"
+find = 'lineOf(["mutant", index, ...key])'
+replace = 'lineOf(["mutant", index])'
+catcher = { test = "packages/catchwire/src/catalog-lines.test.ts", title = "points a find that matches nothing at the line of its find key" }
+
+[[mutant]]
+id = "a duplicate id names the line of its first use"
+file = "packages/catchwire/src/check.ts"
+find = 'place(seen.catalog.path, mutantLine(seen.catalog, seen.index, ["id"]))'
+replace = "place(seen.catalog.path, undefined)"
+catcher = { test = "packages/catchwire/src/catalog-lines.test.ts", title = "points a duplicate id at its second use and names the line of the first" }
+
+[[mutant]]
+id = "a find that matches nothing is a problem"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "if (found !== 1 || left !== 1)"
+replace = "if (found > 1 || left > 1)"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "names the catalog, mutant, file and count when a find matches nothing" }
+
+[[mutant]]
+id = "a find counts its matches in the file before the mutant's earlier edits"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "const found = occurrences(original, find);"
+replace = "const found = occurrences(current, find);"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails an also edit whose find only exists after an earlier edit" }
+
+[[mutant]]
+id = "an edit whose file catchwire cannot use is a problem"
+file = "packages/catchwire/src/edit-plan.ts"
+find = 'problems.push({ key: [...at, "file"], message: `${shownPath(file)} ${source.problem}` });'
+replace = ""
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "fails an edit whose file does not exist" }
+
+[[mutant]]
+id = "a problem shows only the first line of a multi-line find"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "return quoted(first === find ? find : `${first}...`);"
+replace = "return quoted(find);"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "shows the first line of a multi-line find" }
+
+[[mutant]]
+id = "an also edit without a file edits the mutant's file"
+file = "packages/catchwire/src/mutant.ts"
+find = "file: edit.file ?? file"
+replace = 'file: edit.file ?? "."'
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "applies also edits after the first, on the mutant's file by default" }
+
+[[mutant]]
+id = "two paths to one file are one file when edits are ordered"
+file = "packages/catchwire/src/edit-plan.ts"
+find = "const original = applied.get(source.realPath)?.original ?? source.text;"
+replace = "const original = applied.get(file)?.original ?? source.text;"
+also = [
+  { find = "const current = applied.get(source.realPath)?.mutated ?? original;", replace = "const current = applied.get(file)?.mutated ?? original;" },
+  { find = "applied.set(source.realPath, {", replace = "applied.set(file, {" },
+]
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "treats a symlink and the file it points to as one file when it orders edits" }
+
+[[mutant]]
+id = "a path with . and .. segments inside the repo reads as the plain path"
+file = "packages/catchwire/src/repo-path.ts"
+find = 'decode: SchemaGetter.transform((path: string) => (segments(path) ?? []).join("/") || "."),'
+replace = "decode: SchemaGetter.transform((path: string) => path),"
+catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "treats ./src/add.ts and src/add.ts as one file when it orders edits" }
+
+[[mutant]]
+id = "a catcher whose test matches no harness is a problem"
+file = "packages/catchwire/src/harness-choice.ts"
+find = "if (matched.length === 1) return [];"
+replace = "if (matched.length <= 1) return [];"
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "fails a catcher whose test matches no harness" }
+
+[[mutant]]
+id = "the harness a catcher names wins over the tests globs"
+file = "packages/catchwire/src/harness-choice.ts"
+find = '''
+export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): ReadonlyArray<Finding> => {
+  if (catcher.harness !== undefined)'''
+replace = '''
+export const harnessProblems = (catcher: Catcher, harnesses: Harnesses): ReadonlyArray<Finding> => {
+  if (catcher.harness === "")'''
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "takes the harness a catcher names over the tests globs" }
+
+[[mutant]]
+id = "a catcher test that exists but cannot be read is not a problem"
+file = "packages/catchwire/src/files.ts"
+find = 'return (yield* notAFile(path)) ?? "exists";'
+replace = '''const read = yield* fileText(path);
+    return "problem" in read ? read : "exists";'''
+catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "accepts a catcher test that exists but cannot be read" }

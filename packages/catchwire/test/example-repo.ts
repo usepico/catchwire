@@ -29,11 +29,10 @@ export const addRepo: Tree = {
   "mutants/add.toml": addMutant,
 };
 
-export const exampleRepo = (tree: Tree) =>
+export const writeTree = (root: string, tree: Tree) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-example-" });
     for (const [file, content] of Object.entries(tree)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
       yield* typeof content === "string"
@@ -42,6 +41,13 @@ export const exampleRepo = (tree: Tree) =>
           ? fs.writeFile(path.join(root, file), content)
           : fs.symlink(content.symlink, path.join(root, file));
     }
+  });
+
+export const exampleRepo = (tree: Tree) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-example-" });
+    yield* writeTree(root, tree);
     return root;
   });
 
