@@ -57,7 +57,6 @@ export const serve = <R>(
         ),
       );
       const started = yield* Clock.currentTimeMillis;
-      // A closed stdin mid-run means catchwire is gone, so nobody waits for the reply.
       const outcome = yield* Effect.raceFirst(
         runTest(request.run),
         Effect.andThen(Deferred.await(closed), Effect.interrupt),
