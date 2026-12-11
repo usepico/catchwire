@@ -1,9 +1,10 @@
-import type { FailureReason } from "@usepico/catchwire-protocol";
+import type { Diagnostic, FailureReason } from "@usepico/catchwire-protocol";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { mutatedFiles } from "./edit-plan.ts";
+import { type MutatedFile, mutatedFiles } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
 import type { harnessProcesses, RunResult } from "./harness-process.ts";
+import type { Catcher } from "./mutant.ts";
 import type { Planned } from "./selection.ts";
 import { type Verdict, verdictOf } from "./verdict.ts";
 
@@ -14,16 +15,26 @@ export interface Assigned extends Planned {
 
 type Harnesses = Effect.Success<ReturnType<typeof harnessProcesses>>;
 
-export const catcherKey = ({ harness, mutant: { catcher } }: Assigned): string =>
-  [harness, catcher.test, catcher.title].join("\0");
+const titleOf = (catcher: Catcher): string | undefined =>
+  "title" in catcher ? catcher.title : undefined;
 
-const request = ({ mutant, timeoutMs }: Assigned, changed: ReadonlyArray<string>) => ({
-  run: { test: mutant.catcher.test, title: mutant.catcher.title, changed, timeoutMs },
-});
+export const catcherKey = ({ harness, mutant: { catcher } }: Assigned): string =>
+  [harness, catcher.test, titleOf(catcher)].join("\0");
+
+const request = ({ mutant: { catcher }, timeoutMs }: Assigned, changed: ReadonlyArray<string>) => {
+  const title = titleOf(catcher);
+  return {
+    run: { test: catcher.test, ...(title === undefined ? {} : { title }), changed, timeoutMs },
+  };
+};
 
 export type Baseline =
   | { readonly kind: "passed" }
-  | { readonly kind: "failed"; readonly reason: FailureReason }
+  | {
+      readonly kind: "failed";
+      readonly reason: FailureReason;
+      readonly diagnostic: Diagnostic | undefined;
+    }
   | Extract<Verdict, { readonly kind: "empty" | "broken" }>;
 
 const baselineOf = (result: RunResult): Baseline => {
@@ -36,7 +47,7 @@ const baselineOf = (result: RunResult): Baseline => {
   const { reply } = result;
   switch (reply.status) {
     case "failed":
-      return { kind: "failed", reason: reply.reason };
+      return { kind: "failed", reason: reply.reason, diagnostic: reply.diagnostics?.[0] };
     case "passed":
       return { kind: "passed" };
     case "skipped":
@@ -48,18 +59,32 @@ const baselineOf = (result: RunResult): Baseline => {
 export const baselineRun = (harnesses: Harnesses, assigned: Assigned) =>
   Effect.map(harnesses.run(assigned.harness, request(assigned, [])), baselineOf);
 
+// The harness reports a pinned file's diagnostics by the line numbers of its mutated text.
+const testText = (catcher: Catcher, files: Files, mutated: ReadonlyMap<string, MutatedFile>) => {
+  const source = files.sources.get(catcher.test);
+  return source === undefined || "problem" in source
+    ? ""
+    : (mutated.get(source.realPath)?.mutated ?? source.text);
+};
+
 export const mutantVerdict = (harnesses: Harnesses, assigned: Assigned, files: Files) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const notReady = yield* harnesses.ready(assigned.harness);
-    if (notReady !== undefined) return verdictOf(notReady);
-    const mutated = [...mutatedFiles(assigned.mutant.edits, files)];
+    const { catcher } = assigned.mutant;
+    if (notReady !== undefined) return verdictOf(catcher, notReady, "");
+    const planned = mutatedFiles(assigned.mutant.edits, files);
+    const text = testText(catcher, files, planned);
+    const mutated = [...planned];
     const changed = [...new Set(assigned.mutant.edits.map(({ file }) => file))];
     return yield* Effect.acquireUseRelease(
       Effect.forEach(mutated, ([path, { mutated }]) => fs.writeFileString(path, mutated), {
         discard: true,
       }),
-      () => Effect.map(harnesses.run(assigned.harness, request(assigned, changed)), verdictOf),
+      () =>
+        Effect.map(harnesses.run(assigned.harness, request(assigned, changed)), (result) =>
+          verdictOf(catcher, result, text),
+        ),
       () =>
         Effect.orDie(
           Effect.forEach(mutated, ([path, { original }]) => fs.writeFileString(path, original), {

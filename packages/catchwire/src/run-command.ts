@@ -21,7 +21,7 @@ import { catalogPaths, checkRepo, reportProblems } from "./repo-check.ts";
 import { configFile, type RepoConfig, repoConfig } from "./repo-config.ts";
 import { copyDirectory, withRepoCopy } from "./repo-copy.ts";
 import {
-  baselineFailureLine,
+  baselineFailureLines,
   baselineSummary,
   runSummary,
   unsolicitedLine,
@@ -89,17 +89,19 @@ const runInCopy = (
     const harnesses = yield* harnessProcesses(copy, specs);
 
     const baselines = new Map<string, Baseline>();
-    const failures: string[] = [];
+    const failures: ReadonlyArray<string>[] = [];
     for (const entry of selected) {
       const key = catcherKey(entry);
       if (baselines.has(key)) continue;
       const baseline = yield* baselineRun(harnesses, entry);
       baselines.set(key, baseline);
       if (baseline.kind === "failed")
-        failures.push(baselineFailureLine(entry.mutant.catcher, baseline.reason));
+        failures.push(
+          baselineFailureLines(entry.mutant.catcher, baseline.reason, baseline.diagnostic),
+        );
     }
     if (failures.length > 0) {
-      for (const line of failures) yield* Console.log(line);
+      for (const line of failures.flat()) yield* Console.log(line);
       yield* Console.log(baselineSummary(failures.length, options.dirty));
       return yield* new RunFailed();
     }

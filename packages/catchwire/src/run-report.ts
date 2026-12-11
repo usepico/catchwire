@@ -1,4 +1,5 @@
-import type { FailureReason } from "@usepico/catchwire-protocol";
+import type { Diagnostic, FailureReason } from "@usepico/catchwire-protocol";
+import { diagnosticText } from "./diagnostic-catcher.ts";
 import type { Unsolicited } from "./harness-process.ts";
 import type { Catcher } from "./mutant.ts";
 import { place, quoted, shownPath } from "./problem.ts";
@@ -26,8 +27,14 @@ export const unsolicitedLine = ({ harness, line, more }: Unsolicited): string =>
     ? `harness ${quoted(harness)} wrote a line that answers no request: ${line}`
     : `harness ${quoted(harness)} wrote ${more + 1} lines that answer no request, the first: ${line}`;
 
-export const baselineFailureLine = (catcher: Catcher, reason: FailureReason): string =>
-  `${shownPath(catcher.test)}: ${quoted(catcher.title)}: fails on the unmutated source (${reason})`;
+export const baselineFailureLines = (
+  catcher: Catcher,
+  reason: FailureReason,
+  diagnostic: Diagnostic | undefined,
+): ReadonlyArray<string> => [
+  `${shownPath(catcher.test)}${"title" in catcher ? `: ${quoted(catcher.title)}` : ""}: fails on the unmutated source (${reason})`,
+  ...(diagnostic === undefined ? [] : [`  ${diagnosticText(diagnostic)}`]),
+];
 
 export const baselineSummary = (failures: number, dirty: boolean): string =>
   `${count(failures, "catcher")} ${failures === 1 ? "fails" : "fail"} on the unmutated source, so catchwire applied no mutant${dirtyNote(dirty)}`;

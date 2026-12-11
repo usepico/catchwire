@@ -1,0 +1,168 @@
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import type { Tree } from "../test/example-repo.ts";
+import {
+  fakeConfig,
+  fakeHarness,
+  jsonLines,
+  runIn,
+  scratchDirectory,
+} from "../test/fake-harness.ts";
+
+const timeless = (stdout: string): string =>
+  stdout.replace(/ tested in [\dm. ]+s/u, " tested in Xs");
+
+const mutant = (
+  id: string,
+  {
+    file = "diagnostics.txt",
+    find = "none",
+    replace,
+    catcher,
+    also = "",
+  }: { file?: string; find?: string; replace: string; catcher: string; also?: string },
+): string => `[[mutant]]
+id = ${JSON.stringify(id)}
+file = ${JSON.stringify(file)}
+find = ${JSON.stringify(find)}
+replace = ${JSON.stringify(replace)}
+catcher = ${catcher}
+${also}`;
+
+const underChecks = '{ test = "checks", harness = "fake" }';
+const pinned = '{ test = "checks/a.txt", harness = "fake", lines = ["pinned"] }';
+
+const repo = (
+  mutants: ReadonlyArray<string>,
+  diagnostics = "none\n",
+  config = fakeConfig(),
+): Tree => ({
+  "catchwire.toml": config,
+  "harness.cjs": fakeHarness,
+  "diagnostics.txt": diagnostics,
+  "checks/a.txt": "first\npinned\n",
+  "lib/b.txt": "other\n",
+  "mutants/fake.toml": mutants.join("\n"),
+});
+
+describe("catchwire run: diagnostic catchers", () => {
+  it.layer(BunServices.layer)((it) => {
+    it.effect("judges a mutant by where the diagnostics land", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(
+          repo([
+            mutant("a diagnostic under the test catches", {
+              replace: "checks/a.txt:1",
+              catcher: underChecks,
+            }),
+            mutant("a diagnostic on the pinned line catches", {
+              replace: "checks/a.txt:2",
+              catcher: pinned,
+            }),
+            mutant("a diagnostic off the pinned line survives", {
+              replace: "checks/a.txt:1",
+              catcher: pinned,
+            }),
+            mutant("a diagnostic outside the test is broken", {
+              replace: "lib/b.txt:1",
+              catcher: underChecks,
+            }),
+            mutant("no diagnostic survives", {
+              file: "lib/b.txt",
+              find: "other",
+              replace: "changed",
+              catcher: underChecks,
+            }),
+            mutant("the pinned line moves with the mutant's edits", {
+              file: "checks/a.txt",
+              find: "first",
+              replace: "first\nadded",
+              catcher: pinned,
+              also: `
+[[mutant.also]]
+file = "diagnostics.txt"
+find = "none"
+replace = "checks/a.txt:3"
+`,
+            }),
+          ]),
+        );
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "a diagnostic under the test catches": caught (diagnostic)',
+            'mutants/fake.toml:9: "a diagnostic on the pinned line catches": caught (diagnostic)',
+            'mutants/fake.toml:16: "a diagnostic off the pinned line survives": survived (no diagnostic on the pinned line "pinned"; the first in checks/a.txt is at checks/a.txt:1: error FAKE1: declared)',
+            'mutants/fake.toml:23: "a diagnostic outside the test is broken": broken (every diagnostic lands outside checks, the first at lib/b.txt:1: error FAKE1: declared)',
+            'mutants/fake.toml:30: "no diagnostic survives": survived (the harness reported no diagnostic)',
+            'mutants/fake.toml:37: "the pinned line moves with the mutant\'s edits": caught (diagnostic)',
+            "6 mutants tested in Xs: 3 caught, 2 survived, 1 broken",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect(
+      "sends no title, and runs a catcher once on the unmutated source whatever its lines",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const requests = path.join(yield* scratchDirectory, "requests.jsonl");
+          const { code } = yield* runIn(
+            repo(
+              [
+                mutant("one", { replace: "checks/a.txt:2", catcher: underChecks }),
+                mutant("two", { replace: "checks/a.txt:1", catcher: underChecks }),
+                mutant("three", { replace: "checks/a.txt:2", catcher: pinned }),
+                mutant("four", {
+                  replace: "checks/a.txt:1",
+                  catcher: '{ test = "checks/a.txt", harness = "fake", lines = ["first"] }',
+                }),
+              ],
+              "none\n",
+              fakeConfig([`--requests=${requests}`]),
+            ),
+          );
+          expect(code).toBe(0);
+          const run = (test: string, changed: ReadonlyArray<string>) => ({
+            run: { test, changed, timeoutMs: 120000 },
+          });
+          expect(yield* jsonLines(requests)).toStrictEqual([
+            { id: 1, ...run("checks", []) },
+            { id: 2, ...run("checks/a.txt", []) },
+            { id: 3, ...run("checks", ["diagnostics.txt"]) },
+            { id: 4, ...run("checks", ["diagnostics.txt"]) },
+            { id: 5, ...run("checks/a.txt", ["diagnostics.txt"]) },
+            { id: 6, ...run("checks/a.txt", ["diagnostics.txt"]) },
+          ]);
+        }),
+    );
+
+    it.effect(
+      "stops before any mutant when a diagnostic catcher fails on the unmutated source",
+      () =>
+        Effect.gen(function* () {
+          const result = yield* runIn(
+            repo(
+              [mutant("one", { file: "lib/b.txt", find: "other", replace: "x", catcher: pinned })],
+              "lib/b.txt:1\nchecks/a.txt:2\n",
+            ),
+          );
+          expect(result).toMatchObject({
+            code: 1,
+            stdout: [
+              "checks/a.txt: fails on the unmutated source (diagnostic)",
+              "  lib/b.txt:1: error FAKE1: declared",
+              "1 catcher fails on the unmutated source, so catchwire applied no mutant",
+              "",
+            ].join("\n"),
+            stderr: "",
+          });
+        }),
+    );
+  });
+});

@@ -54,7 +54,12 @@ const catalog = (root: string, file: string) =>
 const filesOf = (root: string, mutants: ReadonlyArray<Mutant>) =>
   repoFiles(
     root,
-    new Set(mutants.flatMap(({ edits }) => edits.map(({ file }) => file))),
+    new Set(
+      mutants.flatMap(({ edits, catcher }) => [
+        ...edits.map(({ file }) => file),
+        ...("lines" in catcher && catcher.lines.length > 0 ? [catcher.test] : []),
+      ]),
+    ),
     new Set(mutants.map(({ catcher }) => catcher.test)),
   );
 

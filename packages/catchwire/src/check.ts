@@ -1,21 +1,28 @@
 import * as Result from "effect/Result";
 import { type Catalog, mutantLine } from "./catalog.ts";
+import { pinProblems } from "./diagnostic-catcher.ts";
 import { editProblems } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
 import { harnessProblems, type Harnesses } from "./harness-choice.ts";
+import type { Catcher } from "./mutant.ts";
 import { type Finding, place, type Problem, shownPath } from "./problem.ts";
-import type { RepoPath } from "./repo-path.ts";
 
-const testProblems = (test: RepoPath, files: Files): ReadonlyArray<Finding> => {
-  const state = files.tests.get(test) ?? { problem: "does not exist" };
-  return state === "exists"
-    ? []
-    : [
-        {
-          key: ["catcher", "test"],
-          message: `the catcher's test ${shownPath(test)} ${state.problem}`,
-        },
-      ];
+const testProblems = (catcher: Catcher, files: Files): ReadonlyArray<Finding> => {
+  const state = files.tests.get(catcher.test) ?? { problem: "does not exist" };
+  const problem =
+    typeof state === "object"
+      ? state.problem
+      : state === "directory" && "title" in catcher
+        ? "is not a file"
+        : undefined;
+  if (problem !== undefined)
+    return [
+      {
+        key: ["catcher", "test"],
+        message: `the catcher's test ${shownPath(catcher.test)} ${problem}`,
+      },
+    ];
+  return "lines" in catcher ? pinProblems(catcher, state, files) : [];
 };
 
 export const catalogProblems = (
@@ -41,7 +48,7 @@ export const catalogProblems = (
               },
             ]),
         ...editProblems(mutant.edits, files),
-        ...testProblems(mutant.catcher.test, files),
+        ...testProblems(mutant.catcher, files),
         ...harnessProblems(mutant.catcher, harnesses),
       ];
       return findings.map(({ key, message }) => ({

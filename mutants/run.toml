@@ -1,8 +1,8 @@
 [[mutant]]
 id = "a catcher that fails with the mutant applied catches it"
 file = "packages/catchwire/src/verdict.ts"
-find = 'return { kind: "caught", reason: reply.reason };'
-replace = 'return { kind: "survived" };'
+find = ': { kind: "caught", reason: reply.reason };'
+replace = ': { kind: "survived", why: "every test passed" };'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
 
 [[mutant]]
@@ -10,10 +10,13 @@ id = "a catcher that passes with the mutant applied lets it survive"
 file = "packages/catchwire/src/verdict.ts"
 find = '''
     case "passed":
-      return { kind: "survived" };'''
+      return {
+        kind: "survived",'''
 replace = '''
     case "passed":
-      return { kind: "caught", reason: "assertion" };'''
+      return {
+        kind: "caught",
+        reason: "assertion",'''
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
 
 [[mutant]]
