@@ -1,6 +1,6 @@
 {
   "name": "@usepico/catchwire-command",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "A catchwire harness that runs one test per request through a command and reads its JUnit report.",
   "license": "MIT",

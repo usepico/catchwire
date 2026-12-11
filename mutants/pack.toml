@@ -1,0 +1,27 @@
+[[mutant]]
+id = "pack bundles each bin with its dependencies, so the tarball installs none"
+file = "scripts/pack.ts"
+find = '["build", entry, "--target", "bun", "--outfile"'
+replace = '["build", entry, "--target", "bun", "--packages", "external", "--outfile"'
+catcher = { test = "scripts/pack.test.ts", title = "packs @usepico/catchwire with both bins bundled, so the tarball runs with no dependencies" }
+
+[[mutant]]
+id = "pack names both bins in the packed package.json"
+file = "scripts/pack.ts"
+find = 'bin: Object.fromEntries(Object.keys(bins).map((bin) => [bin, `bin/${bin}.js`])),'
+replace = 'bin: { catchwire: "bin/catchwire.js" },'
+catcher = { test = "scripts/pack.test.ts", title = "packs @usepico/catchwire with both bins bundled, so the tarball runs with no dependencies" }
+
+[[mutant]]
+id = "pack takes the version from packages/catchwire/package.json"
+file = "scripts/pack.ts"
+find = 'version: source.version,'
+replace = 'version: "0.0.0",'
+catcher = { test = "scripts/pack.test.ts", title = "packs @usepico/catchwire with both bins bundled, so the tarball runs with no dependencies" }
+
+[[mutant]]
+id = "rerunning pack replaces the tarball and leaves nothing from the run before"
+file = "scripts/pack.ts"
+find = 'yield* fs.remove("dist", { recursive: true, force: true });'
+replace = 'yield* fs.remove("dist/none", { recursive: true, force: true });'
+catcher = { test = "scripts/pack.test.ts", title = "rerunning replaces the tarball and leaves nothing from the run before" }

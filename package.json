@@ -25,6 +25,7 @@
     "lint:oxlint": "oxlint",
     "lint:line-caps": "bun scripts/check-line-caps.ts",
     "lint:package-deps": "bun scripts/check-package-deps.ts",
+    "pack": "bun scripts/pack.ts",
     "typecheck": "effect-tsgo tsc --noEmit -p tsconfig.json",
     "test": "bun --bun run vitest run --changed origin/main",
     "test:all": "bun --bun run vitest run"
