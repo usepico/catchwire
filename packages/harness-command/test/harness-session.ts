@@ -49,6 +49,7 @@ export const harness = (cwd: string, args: ReadonlyArray<string> = ["vitest"]) =
       ChildProcess.make("bun", [main, ...args], {
         cwd,
         stdin: Stream.encodeText(Stream.fromQueue(stdin)),
+        forceKillAfter: "1 second",
       }),
     );
     yield* Stream.runIntoQueue(Stream.splitLines(Stream.decodeText(handle.stdout)), lines).pipe(
@@ -99,6 +100,7 @@ export const startCatchwireRun = (cwd: string, tmp: string) =>
         cwd,
         env: { TMPDIR: tmp },
         extendEnv: true,
+        forceKillAfter: "1 second",
       }),
     );
   });

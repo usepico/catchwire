@@ -59,7 +59,12 @@ export const startCatchwire = ({ cwd, env = {} }: Launch, args: ReadonlyArray<st
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     return yield* spawner.spawn(
-      ChildProcess.make("bun", [main, ...args], { cwd, env, extendEnv: true }),
+      ChildProcess.make("bun", [main, ...args], {
+        cwd,
+        env,
+        extendEnv: true,
+        forceKillAfter: "1 second",
+      }),
     );
   });
 
