@@ -43,6 +43,36 @@
   },
   "overrides": [
     {
+      "files": ["packages/catchwire/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "effect",
+                "message": "Import one namespace per module (effect/Effect, effect/Schema, ...), not the effect barrel."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^effect/[a-z][a-z-]*$",
+                "message": "Import one namespace per module (effect/sql/SqlClient), not an area barrel such as effect/sql."
+              },
+              {
+                "group": ["@usepico/catchwire-*", "!@usepico/catchwire-protocol"],
+                "message": "The core never imports a harness: it spawns the harness command catchwire.toml names (AGENTS.md \"Boundaries\")."
+              },
+              {
+                "regex": "^(\\.\\./)+(packages/)?harness-",
+                "message": "The core never imports a harness: it spawns the harness command catchwire.toml names (AGENTS.md \"Boundaries\")."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["**/*.test.ts", "**/test/**"],
       "rules": {
         "eslint/no-restricted-properties": [

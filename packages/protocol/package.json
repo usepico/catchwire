@@ -1,0 +1,14 @@
+{
+  "name": "@usepico/catchwire-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The messages catchwire and its harnesses exchange, and the protocol version.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/protocol.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

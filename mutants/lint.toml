@@ -1,0 +1,20 @@
+[[mutant]]
+id = "check-package-deps fails a package that depends on another workspace package"
+file = "scripts/check-package-deps.ts"
+find = '.filter((name) => workspace.has(name) && name !== protocolPackage)'
+replace = '.filter((name) => workspace.has(name) && name === protocolPackage)'
+catcher = { test = "scripts/check-package-deps.test.ts", title = "fails the core when it depends on a harness package" }
+
+[[mutant]]
+id = "check-package-deps fails a relative import that leaves its package"
+file = "scripts/check-package-deps.ts"
+find = 'if (target === ".." || target.startsWith(`..${path.sep}`))'
+replace = 'if (target === "..")'
+catcher = { test = "scripts/check-package-deps.test.ts", title = "fails the core when it imports a harness by a relative path or by a name it does not depend on" }
+
+[[mutant]]
+id = "check-package-deps fails an import of a workspace package the importer does not depend on"
+file = "scripts/check-package-deps.ts"
+find = 'if (name !== undefined && !declared.has(name))'
+replace = 'if (name !== undefined && name === json.name)'
+catcher = { test = "scripts/check-package-deps.test.ts", title = "fails the core when it imports a harness by a relative path or by a name it does not depend on" }

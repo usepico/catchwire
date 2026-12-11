@@ -1,0 +1,139 @@
+[[mutant]]
+id = "catchwire-command matches the catcher's title literally"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")'
+replace = 'title'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "matches the title literally" }
+
+[[mutant]]
+id = "catchwire-command reports a test that did not run as skipped or not-found"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'if (cases.some(({ skipped }) => !skipped)) return { status: "passed" };'
+replace = 'if (run.code === 0) return { status: "passed" };'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command tells an assertion from a thrown error"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'type === "AssertionError"'
+replace = 'type === "Assertion"'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command reports vitest's own test timeout as a timeout"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'type === "TestTimeoutError" ||'
+replace = 'type === "TimeoutError" ||'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command exits when the test file does not load, instead of reporting a failure"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'others.length === 0 &&'
+replace = 'others.length < 0 &&'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "exits 1 and says why when the test file does not load" }
+
+[[mutant]]
+id = "catchwire-command starts vitest with the launcher after --"
+file = "packages/harness-command/src/harness-command.ts"
+find = 'launcher.length === 0 ? defaultLauncher : launcher'
+replace = 'defaultLauncher'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs vitest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command shakes hands with the protocol version"
+file = "packages/harness-command/src/serve.ts"
+find = 'encodeHandshake({ catchwire: protocolVersion })'
+replace = 'encodeHandshake({ catchwire: protocolVersion + 1 })'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command stops its test when stdin closes mid-run"
+file = "packages/harness-command/src/serve.ts"
+find = 'Effect.andThen(Deferred.await(closed), Effect.interrupt),'
+replace = 'Effect.never,'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops the running test and exits when stdin closes mid-run" }
+
+[[mutant]]
+id = "the protocol has a not-found status"
+file = "packages/protocol/src/protocol.ts"
+find = 'status: Schema.Literals(["passed", "skipped", "not-found"]),'
+replace = 'status: Schema.Literals(["passed", "skipped"]),'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "catchwire-command reports a failing hook as a failure of the test it runs for"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'cases.find(({ failure }) => failure !== undefined)'
+replace = 'cases.find(({ failure, name, classname }) => failure !== undefined && name !== classname)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a hook that fails as a failure of the test it runs for" }
+
+[[mutant]]
+id = "catchwire-command reports a hook timeout as a timeout"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '|| type === "HookTimeoutError"'
+replace = '|| type === "HookTimeout"'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a hook that fails as a failure of the test it runs for" }
+
+[[mutant]]
+id = "catchwire-command reports a test named like its file as a test"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'cases.some(({ skipped }) => !skipped)'
+replace = 'cases.some(({ skipped, name, classname }) => !skipped && name !== classname)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }
+
+[[mutant]]
+id = "catchwire-command reports a failing test named like its file as a failure, not a load error"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'only.seconds === 0'
+replace = 'only.seconds >= 0'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }
+
+[[mutant]]
+id = "catchwire-command stops the processes of its test that left vitest's process group"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = ').pipe(Effect.onInterrupt(() => killTree(handle)));'
+replace = ');'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
+
+[[mutant]]
+id = "catchwire-command kills the processes it listed after it stops vitest"
+file = "packages/harness-command/src/process-tree.ts"
+find = 'if (tree.length > 0) yield* outputOf("kill", ["-KILL", ...tree.map(String)]);'
+replace = ''
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
+
+[[mutant]]
+id = "catchwire-command reads past a bare < in a JUnit report"
+file = "packages/harness-command/src/junit-report.ts"
+find = 'let position = start + (closing ? 2 : 1) + tagName.length;'
+replace = 'let position = name.lastIndex;'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "replies to a run whose JUnit report ends in a bare <" }
+
+[[mutant]]
+id = "catchwire-command reports only the tests of the requested file"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'const cases = all.filter(({ classname }) => !ofOtherFile(requested, classname));'
+replace = 'const cases = all;'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports the requested test file, not a file whose path extends its name" }
+
+[[mutant]]
+id = "catchwire-command does not count a failure in another file as a failure to run"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '(run.code !== 0 && !run.failedElsewhere)'
+replace = '(run.code !== 0)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports the requested test file, not a file whose path extends its name" }
+
+[[mutant]]
+id = "catchwire-command keeps at most the last 64 KiB of vitest's output"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'return joined.slice(-keptBytes);'
+replace = 'return joined.slice(-3 * keptBytes);'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }
+
+[[mutant]]
+id = "catchwire-command starts the kept output at a whole character"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'while (start < 3 && isContinuationByte(bytes[start])) start++;'
+replace = ''
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }

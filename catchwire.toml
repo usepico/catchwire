@@ -1,0 +1,15 @@
+catalogs = ["mutants/*.toml"]
+
+[harness.vitest]
+tests = ["**/*.test.ts"]
+command = [
+  "bun",
+  "packages/harness-command/src/main.ts",
+  "vitest",
+  "--",
+  "bun",
+  "--bun",
+  "run",
+  "vitest",
+  "run",
+]

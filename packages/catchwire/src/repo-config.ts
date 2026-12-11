@@ -14,11 +14,18 @@ const strings = Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))
 
 const globs = Schema.Array(RepoGlob).check(Schema.isMinLength(1));
 
-const Harness = Schema.Struct({ tests: globs, command: strings });
+const Harness = Schema.Struct({
+  tests: globs,
+  command: strings,
+  timeout: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0.001))),
+});
+
+const Copy = Schema.Struct({ open: strings, close: strings });
 
 const RepoConfig = Schema.Struct({
   catalogs: globs,
   harness: Schema.Record(Schema.String, Harness),
+  copy: Schema.optionalKey(Copy),
 });
 
 export type RepoConfig = typeof RepoConfig.Type;

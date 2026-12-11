@@ -1,0 +1,27 @@
+[[mutant]]
+id = "a path selects the catalogs under it, not those that only start with its name"
+file = "packages/catchwire/src/selection.ts"
+find = 'file.startsWith(`${directory}/`)'
+replace = 'file.startsWith(directory)'
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "runs only the mutants of the catalogs under the given paths" }
+
+[[mutant]]
+id = "a path with no catalog under it is a usage error"
+file = "packages/catchwire/src/selection.ts"
+find = 'if (!catalogs.some((catalog) => isUnder(catalog, path.success)))'
+replace = 'if (catalogs.length < 0)'
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "exits 2 when a path holds no catalog or leaves the repo" }
+
+[[mutant]]
+id = "--shard deals the catchers round-robin"
+file = "packages/catchwire/src/selection.ts"
+find = 'turn % count === index - 1'
+replace = 'turn < Math.ceil(keys.length / count) * index && turn >= Math.ceil(keys.length / count) * (index - 1)'
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "deals the catchers round-robin to the shards" }
+
+[[mutant]]
+id = "--shard rejects an index above the count"
+file = "packages/catchwire/src/selection.ts"
+find = 'return index <= count ? { index, count } : undefined;'
+replace = 'return { index, count };'
+catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "exits 2 on a --shard that is not <index>/<count>" }

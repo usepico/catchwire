@@ -50,15 +50,37 @@ const main = `${import.meta.dirname}/../src/main.ts`;
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   Stream.mkString(Stream.decodeText(stream));
 
-export const catchwire = (cwd: string, ...args: ReadonlyArray<string>) =>
+export interface Launch {
+  readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export const startCatchwire = ({ cwd, env = {} }: Launch, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const handle = yield* spawner.spawn(ChildProcess.make("bun", [main, ...args], { cwd }));
+    return yield* spawner.spawn(
+      ChildProcess.make("bun", [main, ...args], {
+        cwd,
+        env,
+        extendEnv: true,
+        forceKillAfter: "1 second",
+      }),
+    );
+  });
+
+export const outputOf = (handle: ChildProcessSpawner.ChildProcessHandle) =>
+  Effect.gen(function* () {
     const [stdout, stderr] = yield* Effect.all([text(handle.stdout), text(handle.stderr)], {
       concurrency: 2,
     });
     return { code: Number(yield* handle.exitCode), stdout, stderr };
-  }).pipe(Effect.scoped);
+  });
+
+export const catchwireIn = (launch: Launch, args: ReadonlyArray<string>) =>
+  Effect.flatMap(startCatchwire(launch, args), outputOf).pipe(Effect.scoped);
+
+export const catchwire = (cwd: string, ...args: ReadonlyArray<string>) =>
+  catchwireIn({ cwd }, args);
 
 export const checked = (tree: Tree) =>
   Effect.flatMap(exampleRepo(tree), (root) => catchwire(root, "check"));

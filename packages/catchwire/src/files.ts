@@ -71,7 +71,7 @@ const realPathOf = (path: string) =>
     );
   });
 
-const inRepo = (root: string, path: RepoPath) =>
+const inRepo = (root: string, path: string) =>
   Effect.gen(function* () {
     const paths = yield* Path.Path;
     return yield* realPathOf(path).pipe(
@@ -85,7 +85,7 @@ const inRepo = (root: string, path: RepoPath) =>
     );
   });
 
-const source = (root: string, path: RepoPath) =>
+const source = (root: string, path: string) =>
   Effect.gen(function* () {
     const resolved = yield* inRepo(root, path);
     if ("problem" in resolved) return resolved;
@@ -93,7 +93,7 @@ const source = (root: string, path: RepoPath) =>
     return "problem" in read ? read : { realPath: resolved.realPath, text: read.text };
   });
 
-const testFile = (root: string, path: RepoPath) =>
+const testFile = (root: string, path: string) =>
   Effect.gen(function* () {
     const resolved = yield* inRepo(root, path);
     if ("problem" in resolved) return resolved;
@@ -111,12 +111,13 @@ const statesOf = <A, R>(
     (entries) => new Map(entries),
   );
 
-export const repoFiles = (sources: Iterable<RepoPath>, tests: Iterable<RepoPath>) =>
+export const repoFiles = (root: string, sources: Iterable<RepoPath>, tests: Iterable<RepoPath>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.realPath(".");
+    const paths = yield* Path.Path;
+    const realRoot = yield* fs.realPath(root);
     return yield* Effect.all({
-      sources: statesOf(sources, (path) => source(root, path)),
-      tests: statesOf(tests, (path) => testFile(root, path)),
+      sources: statesOf(sources, (path) => source(realRoot, paths.join(root, path))),
+      tests: statesOf(tests, (path) => testFile(realRoot, paths.join(root, path))),
     });
   });

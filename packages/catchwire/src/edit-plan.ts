@@ -15,8 +15,13 @@ const shown = (find: string): string => {
   return quoted(first === find ? find : `${first}...`);
 };
 
-export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): ReadonlyArray<Finding> => {
-  const applied = new Map<string, { readonly original: string; readonly mutated: string }>();
+export interface MutatedFile {
+  readonly original: string;
+  readonly mutated: string;
+}
+
+const plan = (edits: ReadonlyArray<Edit>, files: Files) => {
+  const applied = new Map<string, MutatedFile>();
   const problems: Finding[] = [];
   for (const { at, file, find, replace } of edits) {
     const source = files.sources.get(file) ?? { problem: "does not exist" };
@@ -48,5 +53,13 @@ export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): Readonly
       });
     }
   }
-  return problems;
+  return { problems, applied };
 };
+
+export const editProblems = (edits: ReadonlyArray<Edit>, files: Files): ReadonlyArray<Finding> =>
+  plan(edits, files).problems;
+
+export const mutatedFiles = (
+  edits: ReadonlyArray<Edit>,
+  files: Files,
+): ReadonlyMap<string, MutatedFile> => plan(edits, files).applied;
