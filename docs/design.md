@@ -494,7 +494,8 @@ request it runs
 <launcher> <copy>/<test> --testNamePattern=<title with regex characters escaped> --reporter=junit --outputFile.junit=<temporary file>
 ```
 
-The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
+A request without a title, such as a diagnostic catcher's, leaves out `--testNamePattern`, so vitest
+runs every test of the file. The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
 find it; a repo that starts vitest another way names its launcher, such as
 `-- bun --bun run vitest run`. The preset reads the status from the JUnit report, never from vitest's exit code.
 `AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError` are a `timeout`, and
@@ -534,7 +535,8 @@ such as a `slow-timeout`, still applies. Its `default-filter` does not: a catche
 `--ignore-default-filter` keeps a filter that leaves out slow tests from hiding it. A repo that
 defines its own `[profile.catchwire]` outranks the preset's profile, including its `junit.path`. The
 title becomes nextest's contains matcher with every character other than a letter, a digit, `_` and
-`:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
+`:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax. A
+request without a title gets the filter `all()`, which runs every test of the package.
 
 The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
 `assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`

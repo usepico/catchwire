@@ -137,3 +137,10 @@ file = "packages/harness-command/src/tsc-preset.ts"
 find = '[stdout, stderr].map(outputTail).filter((tail) => tail !== "")'
 replace = '[outputTail(`${stdout}\n${stderr}`)]'
 catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "keeps the end of stdout when stderr fills the end of the output" }
+
+[[mutant]]
+id = "catchwire-command vitest runs every test of the file for a request without a title"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '...(run.title === undefined ? [] : [`--testNamePattern=${literalPattern(run.title)}`]),'
+replace = '`--testNamePattern=${literalPattern(run.title ?? "")}`,'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs every test of the file for a request without a title" }

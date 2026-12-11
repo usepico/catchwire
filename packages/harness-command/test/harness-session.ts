@@ -41,8 +41,11 @@ export const vitestRepo = (files: Readonly<Record<string, string>>) =>
 const encodeRequest = Schema.encodeSync(RunRequestLine);
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-export const request = (id: number, test: string, title: string): string =>
-  encodeRequest({ id, run: { test, title, changed: [], timeoutMs: 60000 } });
+export const request = (id: number, test: string, title?: string): string =>
+  encodeRequest({
+    id,
+    run: { test, ...(title === undefined ? {} : { title }), changed: [], timeoutMs: 60000 },
+  });
 
 export const parsed = (line: string | undefined): unknown =>
   line === undefined ? undefined : decodeJson(line);
