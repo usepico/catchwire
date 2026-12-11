@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { harness, parsed, request, running, vitestRepo } from "../test/harness-session.ts";
+import { harness, killed, parsed, request, running, vitestRepo } from "../test/harness-session.ts";
 
 const tests = `import { describe, expect, test } from "vitest";
 
@@ -239,6 +239,33 @@ test("hangs", () => {
         const worker = Number(yield* waitForFile(`${root}/worker.pid`));
         yield* session.close.pipe(Effect.timeout(Duration.seconds(10)));
         expect(yield* running([worker])).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    timeoutForVitestRuns,
+  );
+
+  it.live(
+    "stops a process the running test started in its own process group when stdin closes",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* vitestRepo({
+          "src/hang.test.ts": `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { test } from "vitest";
+
+test("hangs", () => {
+  const child = spawn("sleep", ["120"], { detached: true, stdio: "ignore" });
+  writeFileSync("detached.pid", String(child.pid));
+  return new Promise(() => {});
+}, 600000);
+`,
+        });
+        const session = yield* harness(root);
+        yield* session.line;
+        yield* session.send(request(1, "src/hang.test.ts", "hangs"));
+        const detached = Number(yield* waitForFile(`${root}/detached.pid`));
+        yield* Effect.addFinalizer(() => killed(detached));
+        yield* session.close.pipe(Effect.timeout(Duration.seconds(10)));
+        expect(yield* running([detached])).toStrictEqual([]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     timeoutForVitestRuns,
   );

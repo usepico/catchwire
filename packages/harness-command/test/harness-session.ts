@@ -79,19 +79,33 @@ export const running = (pids: ReadonlyArray<number>) =>
     return alive;
   }).pipe(Effect.scoped);
 
-export const harnessCommand: ReadonlyArray<string> = ["bun", main, "vitest"];
-
-// Runs the catchwire CLI in `cwd` with its own TMPDIR, so the run's copy stays out of other tests.
-export const catchwireRun = (cwd: string, tmp: string) =>
+// Kills `pid` and ignores the outcome, for a test's cleanup of a process it expects gone.
+export const killed = (pid: number) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const handle = yield* spawner.spawn(
+    const handle = yield* spawner.spawn(ChildProcess.make("kill", ["-KILL", String(pid)]));
+    yield* Stream.runDrain(handle.all);
+    yield* handle.exitCode;
+  }).pipe(Effect.scoped, Effect.ignore);
+
+export const harnessCommand: ReadonlyArray<string> = ["bun", main, "vitest"];
+
+// Starts the catchwire CLI in `cwd` with its own TMPDIR, so the run's copy stays out of other tests.
+export const startCatchwireRun = (cwd: string, tmp: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    return yield* spawner.spawn(
       ChildProcess.make("bun", [catchwireMain, "run"], {
         cwd,
         env: { TMPDIR: tmp },
         extendEnv: true,
       }),
     );
+  });
+
+export const catchwireRun = (cwd: string, tmp: string) =>
+  Effect.gen(function* () {
+    const handle = yield* startCatchwireRun(cwd, tmp);
     const [stdout, stderr] = yield* Effect.all(
       [
         Stream.mkString(Stream.decodeText(handle.stdout)),

@@ -3,7 +3,15 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { catchwireRun, groupsLeftBy, harnessCommand, vitestRepo } from "../test/harness-session.ts";
+import {
+  catchwireRun,
+  groupsLeftBy,
+  harnessCommand,
+  killed,
+  running,
+  startCatchwireRun,
+  vitestRepo,
+} from "../test/harness-session.ts";
 
 const toml = (values: ReadonlyArray<string>): string =>
   `[${values.map((value) => JSON.stringify(value)).join(", ")}]`;
@@ -72,6 +80,46 @@ const run = (files: Readonly<Record<string, string>>) =>
   });
 
 const timeoutForVitestRuns = 60_000;
+
+// A catcher that, under its mutant, starts a process in a process group of its own and loops.
+const detachingRepo = (pidFile: string, timeout: string) => ({
+  "catchwire.toml": config.replace(
+    'tests = ["src/*.test.ts"]',
+    `tests = ["src/*.test.ts"]\n${timeout}`,
+  ),
+  "src/loop.ts": "export const looping = (): boolean => false;\n",
+  "src/loop.test.ts": `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { looping } from "./loop.ts";
+
+test("stops looping", () => {
+  if (looping()) {
+    const child = spawn("sleep", ["120"], { detached: true, stdio: "ignore" });
+    writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+    while (looping());
+  }
+  expect(looping()).toBe(false);
+});
+`,
+  "mutants/loop.toml": mutant("looping stops", {
+    file: "src/loop.ts",
+    find: "=> false",
+    replace: "=> true",
+    test: "src/loop.test.ts",
+    title: "stops looping",
+  }),
+});
+
+// Waits for the detached process's pid, and kills that process when the test ends either way.
+const detachedPid = (pidFile: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    while (!(yield* fs.exists(pidFile))) yield* Effect.sleep("100 millis");
+    const pid = Number(yield* fs.readFileString(pidFile));
+    yield* Effect.addFinalizer(() => killed(pid));
+    return pid;
+  });
 
 const live = it.live;
 
@@ -187,6 +235,47 @@ test("stops looping", () => {
           });
           expect(seen.length).toBeGreaterThan(0);
           expect(left).toStrictEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      timeoutForVitestRuns,
+    );
+
+    live(
+      "stops a process the catcher started in its own process group, when the catcher runs past the timeout",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-tmp-" });
+          const pidFile = `${tmp}/detached.pid`;
+          const root = yield* vitestRepo(detachingRepo(pidFile, "timeout = 3"));
+          const result = yield* catchwireRun(root, tmp);
+          expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+            code: 1,
+            stdout: [
+              'mutants/loop.toml:2: "looping stops": broken (the harness sent no reply within 3s, so catchwire stopped it)',
+              "1 mutant tested in Xs: 1 broken",
+              "",
+            ].join("\n"),
+          });
+          const pid = yield* detachedPid(pidFile);
+          expect(yield* running([pid])).toStrictEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      timeoutForVitestRuns,
+    );
+
+    live(
+      "stops a process the catcher started in its own process group, on SIGINT",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-tmp-" });
+          const pidFile = `${tmp}/detached.pid`;
+          const root = yield* vitestRepo(detachingRepo(pidFile, "timeout = 60"));
+          const handle = yield* startCatchwireRun(root, tmp);
+          const pid = yield* detachedPid(pidFile);
+          expect(yield* running([pid])).toStrictEqual([pid]);
+          yield* handle.kill({ killSignal: "SIGINT" });
+          expect(Number(yield* handle.exitCode)).toBe(130);
+          expect(yield* running([pid])).toStrictEqual([]);
         }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
       timeoutForVitestRuns,
     );

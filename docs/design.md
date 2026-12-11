@@ -362,6 +362,12 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   the harness to exit, reads what it still writes for at most one second more, then kills the
   group. The core closes stdin only between requests, so a harness may stop a running test when
   its stdin closes.
+- A test may start a process in a process group of its own, which the group kill misses. Each time
+  the core stops a harness, it first lists the harness's descendants by parent pid, and after the
+  group kill it sends SIGKILL to those still running (`closeTree` in
+  [`harness-process.ts`](../packages/catchwire/src/harness-process.ts)). A process that left the
+  harness's tree before the core stops the harness, such as a daemon that forked twice or a child
+  a finished test left behind, is out of reach.
 - A line the harness writes when no request waits for a reply breaks the protocol. Before the next
   request, the core stops the harness and the run that needed it is broken. After the last reply,
   the core prints the first such line with the count of them, and the run exits 1.
@@ -387,6 +393,10 @@ skipped. When the test file fails to load, vitest reports one failed testcase na
 timed 0, and nothing else. Then, or when vitest exits non-zero without a failed test, the preset
 writes vitest's error to stderr and exits, so the run is broken; pico's tool counts both as errors
 too. vitest runs in the harness's process group, so the core's group kill reaches its workers.
+When its stdin closes mid-run, the preset stops vitest the same way the core stops a harness: it
+lists vitest's descendants, stops vitest, then kills those still running (`killTree` in
+[`process-tree.ts`](../packages/harness-command/src/process-tree.ts)), so a test's process in a
+group of its own does not outlive a core that was killed with SIGKILL.
 
 ## Verdicts
 

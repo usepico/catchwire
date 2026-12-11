@@ -8,6 +8,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import { type Failure, type TestCase, testCases } from "./junit-report.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
+import { killTree } from "./process-tree.ts";
 
 export const defaultLauncher = ["vitest", "run"] as const;
 
@@ -85,7 +86,7 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
     const [output, code] = yield* Effect.all(
       [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
       { concurrency: 2 },
-    );
+    ).pipe(Effect.onInterrupt(() => killTree(handle)));
     const xml = yield* fs.readFileString(report).pipe(Effect.option);
     if (xml._tag === "None")
       return yield* new CannotRun({

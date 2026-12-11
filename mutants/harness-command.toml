@@ -88,3 +88,17 @@ file = "packages/harness-command/src/vitest-preset.ts"
 find = 'only.seconds === 0'
 replace = 'only.seconds >= 0'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }
+
+[[mutant]]
+id = "catchwire-command stops the processes of its test that left vitest's process group"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = ').pipe(Effect.onInterrupt(() => killTree(handle)));'
+replace = ');'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
+
+[[mutant]]
+id = "catchwire-command kills the processes it listed after it stops vitest"
+file = "packages/harness-command/src/process-tree.ts"
+find = 'if (tree.length > 0) yield* outputOf("kill", ["-KILL", ...tree.map(String)]);'
+replace = ''
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
