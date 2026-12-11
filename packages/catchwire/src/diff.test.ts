@@ -153,6 +153,29 @@ describe("catchwire diff", () => {
       }),
     );
 
+    it.effect("counts a mutant whose id and catcher title both change as removed and added", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, {
+          "mutants/math.toml": catalog(
+            sum,
+            strings,
+            mutant("sub returns the difference", { find: "a - b", replace: "a + b" }),
+            multiplies,
+          ),
+        });
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            'mutants/math.toml:16: "sub returns the difference": added',
+            'mutants/math.toml:16: "sub subtracts": removed',
+            "1 mutant added, 1 removed, 0 renamed, 0 changed, 3 unchanged in feature since main",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("counts a catalog moved with git mv as no change", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
@@ -445,6 +468,15 @@ describe("catchwire diff", () => {
           code: 1,
           stdout: lines(
             'mutants/math.toml:9: "add returns the sum": duplicate id: another mutant at mutants/math.toml:2 has it',
+            "1 problem in 1 catalog",
+          ),
+          stderr: "",
+        });
+        yield* git(root, "commit", "-qam", "duplicate");
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            'feature:mutants/math.toml:9: "add returns the sum": duplicate id: another mutant at feature:mutants/math.toml:2 has it',
             "1 problem in 1 catalog",
           ),
           stderr: "",

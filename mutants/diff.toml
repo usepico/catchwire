@@ -221,3 +221,17 @@ file = "packages/catchwire/src/command-output.ts"
 find = "spawned(argv, cwd, Stream.mkUint8Array);"
 replace = "spawned(argv, cwd, () => Effect.succeed(new Uint8Array()));"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
+
+[[mutant]]
+id = "diff renames a mutant only when its catcher is unchanged"
+file = "packages/catchwire/src/diff-rules.ts"
+find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
+replace = "Equal.equals(candidate.mutant.edits, to.mutant.edits),"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and catcher title both change as removed and added" }
+
+[[mutant]]
+id = "diff names the commit of a duplicate id's first use in a catalog it read with git"
+file = "packages/catchwire/src/check.ts"
+find = "place(shown(seen.catalog.path), mutantLine"
+replace = "place(seen.catalog.path, mutantLine"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints two mutants with one id as check does, and exits 1" }

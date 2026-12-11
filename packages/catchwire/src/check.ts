@@ -25,7 +25,7 @@ const testProblems = (catcher: Catcher, files: Files): ReadonlyArray<Finding> =>
   return "lines" in catcher ? pinProblems(catcher, state, files) : [];
 };
 
-export const duplicateIds = () => {
+export const duplicateIds = (shown = (path: string): string => path) => {
   const firstSeen = new Map<string, { readonly catalog: Catalog; readonly index: number }>();
   return (catalog: Catalog, index: number, id: string): ReadonlyArray<Finding> => {
     const seen = firstSeen.get(id);
@@ -36,7 +36,7 @@ export const duplicateIds = () => {
     return [
       {
         key: ["id"],
-        message: `duplicate id: another mutant at ${place(seen.catalog.path, mutantLine(seen.catalog, seen.index, ["id"]))} has it`,
+        message: `duplicate id: another mutant at ${place(shown(seen.catalog.path), mutantLine(seen.catalog, seen.index, ["id"]))} has it`,
       },
     ];
   };

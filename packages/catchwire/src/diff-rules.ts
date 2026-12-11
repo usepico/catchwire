@@ -11,8 +11,11 @@ interface CatalogPair {
   readonly head: Catalog | undefined;
 }
 
-export const decodeProblems = (catalogs: ReadonlyArray<Catalog>): ReadonlyArray<Problem> => {
-  const duplicates = duplicateIds();
+export const decodeProblems = (
+  catalogs: ReadonlyArray<Catalog>,
+  shown: (path: string) => string,
+): ReadonlyArray<Problem> => {
+  const duplicates = duplicateIds(shown);
   return catalogs.flatMap((catalog) => [
     ...catalog.problems,
     ...catalog.entries.flatMap((entry, index) =>

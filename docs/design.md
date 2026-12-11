@@ -424,8 +424,9 @@ exits 0.
 ## `catchwire diff`
 
 `diff <base> [<head>]` lists how the mutant catalogs changed between two trees, so a reviewer reads
-a change as the named behaviors it added, removed, renamed and changed. It never runs a harness and
-never checks that a find matches the source. The command is in
+a change as the named behaviors it added, removed, renamed and changed. It never runs a harness,
+never checks that a find matches the source, and never checks that each catalog glob matches a
+file, so a head that deletes the last catalog of a glob lists its mutants as removed. The command is in
 [`diff-command.ts`](../packages/catchwire/src/diff-command.ts), the rules are pure functions in
 [`diff-rules.ts`](../packages/catchwire/src/diff-rules.ts), the text and JSON output is in
 [`diff-report.ts`](../packages/catchwire/src/diff-report.ts), and the git reads are the ones
@@ -465,7 +466,7 @@ mutants/math.toml:16: "mul multiplies": changed (edits)
 | the id                       | the id, equal                                                                | unchanged, counted only in the summary     |
 
 When several removed mutants of one pair equal several added ones apart from `id`, they pair in
-catalog order. A mutant whose id and edits both change is removed and added.
+catalog order. A mutant whose id changes along with its edits or its catcher is removed and added.
 
 Each entry is one line in the form `check` uses for problems: added, renamed and changed lines name
 the head's catalog and the line of the mutant's `id` there, and a removed line names the base's.

@@ -26,11 +26,13 @@ const headCatalogs = (head: string | undefined) =>
     return { config, catalogs: [...(yield* catalogsAt(head, matcher(config.catalogs))).values()] };
   });
 
-const atRev = (rev: string | undefined, catalogs: Iterable<Catalog>) =>
-  decodeProblems([...catalogs]).map((problem) => ({
+const atRev = (rev: string | undefined, catalogs: Iterable<Catalog>) => {
+  const shown = (path: string): string => (rev === undefined ? path : `${rev}:${path}`);
+  return decodeProblems([...catalogs], shown).map((problem) => ({
     ...problem,
-    file: rev === undefined ? problem.file : `${rev}:${problem.file}`,
+    file: shown(problem.file),
   }));
+};
 
 const diff = (options: {
   readonly base: string;
