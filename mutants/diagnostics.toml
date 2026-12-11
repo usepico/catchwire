@@ -134,9 +134,16 @@ catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "jud
 [[mutant]]
 id = "catchwire-command tsc shows the end of stdout and the end of stderr apart"
 file = "packages/harness-command/src/tsc-preset.ts"
-find = '[stdout, stderr].map(outputTail).filter((tail) => tail !== "")'
-replace = '[outputTail(`${stdout}\n${stderr}`)]'
-catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "keeps the end of stdout when stderr fills the end of the output" }
+find = 'const tails = [stdout, stderr]'
+replace = 'const tails = [`${stdout}\n${stderr}`]'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "shows the command's failure line and the end of stdout and of stderr" }
+
+[[mutant]]
+id = "catchwire-command tsc keeps its failure within the lines catchwire shows of a harness's stderr"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'outputTail(output, linesPerStream)'
+replace = 'outputTail(output)'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "shows the command's failure line and the end of stdout and of stderr" }
 
 [[mutant]]
 id = "catchwire-command vitest runs every test of the file for a request without a title"

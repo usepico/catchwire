@@ -561,11 +561,11 @@ its own so a write to one cannot split a line of the other, for lines of the for
 `path(line,col): error TS<n>: <message>`, the form tsc prints, with pico's pattern
 `^(.+?)\((\d+),\d+\): (error TS\d+: .*)$`:
 
-| The command                               | The reply                                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| prints one or more such lines             | `failed`, reason `diagnostic`, with every line                                                                 |
-| prints none and exits 0                   | `passed`                                                                                                       |
-| prints none and exits with any other code | none: the preset writes the last 20 lines of stdout, then of stderr, to stderr and exits, so the run is broken |
+| The command                               | The reply                                                                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| prints one or more such lines             | `failed`, reason `diagnostic`, with every line                                                                                                       |
+| prints none and exits 0                   | `passed`                                                                                                                                             |
+| prints none and exits with any other code | none: the preset writes the last 9 lines of stdout, then of stderr, to stderr and exits, so the run is broken and the core's 20-line tail shows both |
 
 A repo that type-checks another way names its command, such as `-- bun run typecheck`. The
 preset spawns the command itself rather than through `runTestCommand`, which keeps only the last

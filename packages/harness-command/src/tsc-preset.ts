@@ -11,6 +11,8 @@ import { outputTail } from "./test-command.ts";
 
 export const defaultTscCommand = ["tsc", "--noEmit", "--pretty", "false"] as const;
 
+const linesPerStream = 9;
+
 const tscError = /^(.+?)\((\d+),\d+\): (error TS\d+: .*)$/gmu;
 
 export const diagnosticsOf = (output: string): ReadonlyArray<Diagnostic> =>
@@ -45,7 +47,9 @@ export const runTsc = (command: ReadonlyArray<string>) => () =>
     if (diagnostics.length > 0)
       return { status: "failed", reason: "diagnostic", diagnostics } satisfies Outcome;
     if (code === 0) return { status: "passed" } satisfies Outcome;
-    const tails = [stdout, stderr].map(outputTail).filter((tail) => tail !== "");
+    const tails = [stdout, stderr]
+      .map((output) => outputTail(output, linesPerStream))
+      .filter((tail) => tail !== "");
     return yield* new CannotRun({
       message: `the command exited with code ${code} and reported no diagnostic: ${tails.join("\n")}`,
     });

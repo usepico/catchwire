@@ -154,28 +154,6 @@ describe("catchwire-command tsc", () => {
         }),
       timeoutForTscRuns,
     );
-
-    it.effect(
-      "keeps the end of stdout when stderr fills the end of the output",
-      () =>
-        Effect.gen(function* () {
-          const root = yield* vitestRepo({ "tsconfig.json": tsconfig, "src/kind.ts": kind });
-          const result = yield* ask(root, [
-            "tsc",
-            "--",
-            "sh",
-            "-c",
-            'i=1; while [ $i -le 25 ]; do echo warning-$i >&2; i=$((i+1)); done; sleep 0.3; echo "error TS5083: Cannot read file tsconfig.json."; exit 2',
-          ]);
-          const warnings = Array.from({ length: 20 }, (_, index) => `warning-${index + 6}`);
-          expect(result).toMatchObject({
-            reply: undefined,
-            code: 1,
-            stderr: `catchwire-command: the command exited with code 2 and reported no diagnostic: error TS5083: Cannot read file tsconfig.json.\n${warnings.join("\n")}\n`,
-          });
-        }),
-      timeoutForTscRuns,
-    );
   });
 });
 
@@ -311,6 +289,32 @@ describe("catchwire run with catchwire-command tsc", () => {
           );
           expect(result).toMatchObject({ code: 0, stderr: "" });
           expect(yield* fs.readFileString(log)).toBe("start\n".repeat(6));
+        }),
+      timeoutForTscRuns,
+    );
+
+    it.effect(
+      "shows the command's failure line and the end of stdout and of stderr under a broken verdict",
+      () =>
+        Effect.gen(function* () {
+          const script =
+            'i=1; while [ $i -le 25 ]; do echo warning-$i >&2; i=$((i+1)); done; sleep 0.3; echo "error TS5083: Cannot read file tsconfig.json."; exit 2';
+          const result = yield* run(
+            kindRepo([noB('{ test = "src", harness = "typecheck" }')], {
+              "catchwire.toml": config(["--", "sh", "-c", script]),
+            }),
+          );
+          const warnings = Array.from({ length: 9 }, (_, index) => `  warning-${index + 17}`);
+          expect(result).toMatchObject({
+            code: 1,
+            stdout: [
+              'mutants/kind.toml:2: "a kind can be b": broken (on the unmutated source, the harness exited with code 1 before replying)',
+              "  catchwire-command: the command exited with code 2 and reported no diagnostic: error TS<n>: <message>",
+              ...warnings,
+              "1 mutant tested in Xs: 1 broken",
+              "",
+            ].join("\n"),
+          });
         }),
       timeoutForTscRuns,
     );
