@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
-import { type TestCase, testCases } from "./junit-report.ts";
+import { type Failure, type TestCase, testCases } from "./junit-report.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
 
 export const defaultLauncher = ["vitest", "run"] as const;
@@ -22,25 +22,32 @@ const reasonOf = (type: string): FailureReason =>
 
 const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
 
-// vitest writes a test file that fails to load as a testcase named after the file.
-const isLoadError = ({ classname, name }: TestCase): boolean => name === classname;
+// vitest reports a test file that fails to load as one failed testcase named after the file. A
+// failing hook gets a testcase named after its suite too, beside those of the tests it skipped.
+const loadErrorOf = (cases: ReadonlyArray<TestCase>): Failure | undefined => {
+  const [only, ...others] = cases;
+  return only !== undefined && others.length === 0 && only.name === only.classname
+    ? only.failure
+    : undefined;
+};
 
 export const outcomeOf = (
   cases: ReadonlyArray<TestCase>,
   run: { readonly title: string; readonly code: number; readonly output: string },
 ): Outcome | CannotRun => {
-  const tests = cases.filter((test) => !isLoadError(test));
-  const failure = tests.find(({ failure }) => failure !== undefined)?.failure;
+  const loadError = loadErrorOf(cases);
+  const failure =
+    loadError === undefined
+      ? cases.find(({ failure }) => failure !== undefined)?.failure
+      : undefined;
   if (failure !== undefined) return { status: "failed", reason: reasonOf(failure.type) };
   // vitest exits 0 when the title matches no test, so only the report tells passed from not run.
-  if (run.code !== 0) {
-    const loadError = cases.find(isLoadError)?.failure;
+  if (run.code !== 0)
     return new CannotRun({
       message: `vitest exited with code ${run.code} and no failed test: ${loadError === undefined ? tail(run.output) : `${loadError.type}: ${loadError.message}`}`,
     });
-  }
-  if (tests.some(({ skipped }) => !skipped)) return { status: "passed" };
-  return { status: tests.some(({ name }) => name.includes(run.title)) ? "skipped" : "not-found" };
+  if (cases.some(({ skipped }) => !skipped)) return { status: "passed" };
+  return { status: cases.some(({ name }) => name.includes(run.title)) ? "skipped" : "not-found" };
 };
 
 export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["run"]) =>

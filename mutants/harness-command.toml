@@ -8,7 +8,7 @@ catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title =
 [[mutant]]
 id = "catchwire-command reports a test that did not run as skipped or not-found"
 file = "packages/harness-command/src/vitest-preset.ts"
-find = 'if (tests.some(({ skipped }) => !skipped)) return { status: "passed" };'
+find = 'if (cases.some(({ skipped }) => !skipped)) return { status: "passed" };'
 replace = 'if (run.code === 0) return { status: "passed" };'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
 
@@ -29,8 +29,8 @@ catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title =
 [[mutant]]
 id = "catchwire-command exits when the test file does not load, instead of reporting a failure"
 file = "packages/harness-command/src/vitest-preset.ts"
-find = 'const tests = cases.filter((test) => !isLoadError(test));'
-replace = 'const tests = cases;'
+find = 'others.length === 0 &&'
+replace = 'others.length < 0 &&'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "exits 1 and says why when the test file does not load" }
 
 [[mutant]]
@@ -60,3 +60,24 @@ file = "packages/protocol/src/protocol.ts"
 find = 'status: Schema.Literals(["passed", "skipped", "not-found"]),'
 replace = 'status: Schema.Literals(["passed", "skipped"]),'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "catchwire-command reports a failing hook as a failure of the test it runs for"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'cases.find(({ failure }) => failure !== undefined)'
+replace = 'cases.find(({ failure, name, classname }) => failure !== undefined && name !== classname)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a hook that fails as a failure of the test it runs for" }
+
+[[mutant]]
+id = "catchwire-command reports a hook timeout as a timeout"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '|| type === "HookTimeoutError"'
+replace = '|| type === "HookTimeout"'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a hook that fails as a failure of the test it runs for" }
+
+[[mutant]]
+id = "catchwire-command reports a test named like its file as a test"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'cases.some(({ skipped }) => !skipped)'
+replace = 'cases.some(({ skipped, name, classname }) => !skipped && name !== classname)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }

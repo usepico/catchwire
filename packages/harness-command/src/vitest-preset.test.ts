@@ -23,13 +23,18 @@ describe("group", () => {
 
 const timeoutForVitestRuns = 30_000;
 
-const ask = (cwd: string, titles: ReadonlyArray<string>, args?: ReadonlyArray<string>) =>
+const ask = (
+  cwd: string,
+  titles: ReadonlyArray<string>,
+  args?: ReadonlyArray<string>,
+  file = "src/math.test.ts",
+) =>
   Effect.gen(function* () {
     const session = yield* harness(cwd, args);
     const handshake = parsed(yield* session.line);
     const replies: unknown[] = [];
     for (const [index, title] of titles.entries()) {
-      yield* session.send(request(index + 1, "src/math.test.ts", title));
+      yield* session.send(request(index + 1, file, title));
       replies.push(parsed(yield* session.line));
     }
     return { handshake, replies, ...(yield* session.close) };
@@ -101,6 +106,56 @@ describe("catchwire-command vitest", () => {
           expect(missing.stderr).toBe(
             "catchwire-command: vitest exited with code 1 and wrote no JUnit report: \n",
           );
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "reports a hook that fails as a failure of the test it runs for",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/hook.test.ts": `import { beforeAll, describe, expect, test } from "vitest";
+
+beforeAll(() => new Promise((resolve) => setTimeout(resolve, 1000)), 50);
+test("adds", () => expect(1).toBe(1));
+`,
+            "src/group.test.ts": `import { beforeAll, describe, expect, test } from "vitest";
+
+describe("group", () => {
+  beforeAll(() => {
+    throw new Error("the hook fails");
+  });
+  test("adds", () => expect(1).toBe(1));
+});
+`,
+          });
+          const timedOut = yield* ask(root, ["adds"], undefined, "src/hook.test.ts");
+          expect(timedOut).toMatchObject({
+            replies: [{ id: 1, status: "failed", reason: "timeout" }],
+            code: 0,
+          });
+          const thrown = yield* ask(root, ["adds"], undefined, "src/group.test.ts");
+          expect(thrown).toMatchObject({
+            replies: [{ id: 1, status: "failed", reason: "thrown" }],
+            code: 0,
+          });
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "reports a test named like its file as a test",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/named.test.ts": `import { expect, test } from "vitest";
+
+test("src/named.test.ts", () => expect(1).toBe(1));
+`,
+          });
+          const result = yield* ask(root, ["src/named.test.ts"], undefined, "src/named.test.ts");
+          expect(result).toMatchObject({ replies: [{ id: 1, status: "passed" }], code: 0 });
         }),
       timeoutForVitestRuns,
     );
