@@ -1,7 +1,7 @@
 [[mutant]]
 id = "a run removes its copy"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'const failure = yield* closeCopy(entry);'
+find = 'const failure = yield* closeCopy(directory, entry);'
 replace = 'const failure: string | undefined = undefined;'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs the mutants in a copy, leaves the tree byte-identical, and removes the copy" }
 
@@ -92,7 +92,7 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a
 [[mutant]]
 id = "a run records the path its [copy] open command printed"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if (opening.path === undefined) yield* recordCopy(entry);'
+find = 'if (opening.path === undefined) yield* recordCopy(directory, entry);'
 replace = ''
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "finishes the cleanup of a run killed while it closed a stale copy, without closing twice" }
 
@@ -116,3 +116,31 @@ file = "packages/catchwire/src/copy-ledger.ts"
 find = 'if (failure === undefined || entry.value.path === undefined)'
 replace = 'if (failure === undefined)'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "drops the entry of a killed run's copy once the copy is gone, or when it never got a path" }
+
+[[mutant]]
+id = "a run refuses a copy directory another user could write"
+file = "packages/catchwire/src/repo-copy.ts"
+find = '(info.mode & 0o077) === 0 &&'
+replace = 'info.mode >= 0 &&'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a copy directory that someone else could write, or a symlink in its place" }
+
+[[mutant]]
+id = "a run refuses a symlink in place of its copy directory"
+file = "packages/catchwire/src/repo-copy.ts"
+find = '(yield* fs.realPath(directory)) === directory;'
+replace = '(yield* fs.realPath(directory)) !== "";'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a copy directory that someone else could write, or a symlink in its place" }
+
+[[mutant]]
+id = "the built-in copy is closed from the copy directory, so a removed working tree does not block it"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'cwd: directory, path: builtIn'
+replace = 'cwd: root, path: builtIn'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes the copy of a killed run whose working tree is gone" }
+
+[[mutant]]
+id = "Ctrl-C stops the [copy] open command"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'const copy = yield* restore('
+replace = 'const copy = yield* ('
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT while the [copy] open command runs, stops it and exits" }

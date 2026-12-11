@@ -105,3 +105,10 @@ replace = '''
     const result = yield* before;
     const tree = yield* descendants(live.handle.pid);'''
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT, kills a process the harness started in a process group of its own" }
+
+[[mutant]]
+id = "Ctrl-C does not cut short the stop of a harness"
+file = "packages/catchwire/src/harness-process.ts"
+find = '}).pipe(Effect.uninterruptible);'
+replace = '});'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT while it stops a harness, still kills the harness's detached process" }

@@ -1,5 +1,6 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +10,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import { catchwireIn, exampleRepo, outputOf, startCatchwire } from "../test/example-repo.ts";
 import {
+  copyDirectoryIn,
   fakeConfig,
   fakeMutant,
   fakeRepo,
@@ -289,9 +291,7 @@ close = ["rm", "-rf", "${copies}/{name}"]
         const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
         const started = yield* waitForPids(pids, 2);
         expect(yield* fs.readDirectory(copies)).toStrictEqual([`catchwire-${handle.pid}-1`]);
-        expect(yield* leftovers(tmp)).toStrictEqual([
-          `catchwire-copies/catchwire-${handle.pid}-1.json`,
-        ]);
+        expect(yield* leftovers(tmp)).toStrictEqual([`catchwire-${handle.pid}-1.json`]);
         yield* handle.kill({ killSignal: "SIGKILL" });
         yield* kill(yield* running(started));
         yield* fs.writeFileString(
@@ -391,18 +391,19 @@ close = ["sh", "-c", "echo >> \\"$0\\"; if [ $(wc -l < \\"$0\\") -le 2 ]; then e
           const tmp = yield* scratchDirectory;
           const close = (name: string, remove = "") =>
             `["sh", "-c", "echo ${name} >> ${calls}; ${remove} echo no such copy >&2; exit 1"]`;
-          yield* fs.makeDirectory(`${tmp}/catchwire-copies`);
+          const ledger = copyDirectoryIn(tmp);
+          yield* fs.makeDirectory(ledger, { mode: 0o700 });
           yield* fs.writeFileString(
-            `${tmp}/catchwire-copies/catchwire-999999-1.json`,
+            `${ledger}/catchwire-999999-1.json`,
             `{"name": "catchwire-999999-1", "close": ${close("closed")}, "cwd": "${root}", "path": "${tmp}/catchwire-999999-1"}`,
           );
           yield* fs.writeFileString(
-            `${tmp}/catchwire-copies/catchwire-999999-2.json`,
+            `${ledger}/catchwire-999999-2.json`,
             `{"name": "catchwire-999999-2", "close": ${close("opening")}, "cwd": "${root}"}`,
           );
           yield* fs.makeDirectory(`${tmp}/catchwire-999999-3`);
           yield* fs.writeFileString(
-            `${tmp}/catchwire-copies/catchwire-999999-3.json`,
+            `${ledger}/catchwire-999999-3.json`,
             `{"name": "catchwire-999999-3", "close": ${close("removed", `rm -rf ${tmp}/catchwire-999999-3;`)}, "cwd": "${root}", "path": "${tmp}/catchwire-999999-3"}`,
           );
           const calledOnce = ["opening", "removed"];
@@ -482,6 +483,117 @@ close = ["sh", "-c", "echo \\"$1\\" >> \\"$0\\"; sleep 1; rm -rf \\"$1\\"", "${c
             'mutants/fake.toml:2: "the value is three": caught (assertion)\n1 mutant tested in Xs: 1 caught; the working tree has uncommitted changes, and the run included them\n',
         });
       }),
+    );
+
+    it.effect(
+      "refuses a copy directory that someone else could write, or a symlink in its place",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const elsewhere = yield* scratchDirectory;
+          const planted = (directory: string, marker: string) =>
+            fs.writeFileString(
+              `${directory}/catchwire-999999-1.json`,
+              `{"name": "catchwire-999999-1", "close": ["sh", "-c", "echo ran > ${marker}"], "cwd": "/"}`,
+            );
+          for (const make of ["world-writable", "symlink"]) {
+            const tmp = yield* scratchDirectory;
+            const directory = copyDirectoryIn(tmp);
+            const marker = `${elsewhere}/${make}`;
+            if (make === "symlink") {
+              yield* fs.makeDirectory(`${elsewhere}/target`, { mode: 0o700 });
+              yield* planted(`${elsewhere}/target`, marker);
+              yield* fs.symlink(`${elsewhere}/target`, directory);
+            } else {
+              yield* fs.makeDirectory(directory);
+              yield* fs.chmod(directory, 0o777);
+              yield* planted(directory, marker);
+            }
+            const result = yield* catchwireIn(
+              {
+                cwd: yield* exampleRepo(
+                  fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+                ),
+                env: { TMPDIR: tmp },
+              },
+              ["run"],
+            );
+            expect(result).toMatchObject({
+              code: 2,
+              stdout: "",
+              stderr: `catchwire: bad ownership or modes for directory ${directory}: it must be a directory only this user can use\n`,
+            });
+            expect(yield* fs.exists(marker)).toBe(false);
+          }
+        }),
+    );
+
+    live("closes the copy of a killed run whose working tree is gone", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const pids = `${yield* scratchDirectory}/pids`;
+        const root = yield* exampleRepo(hangingRepo(pids));
+        const tmp = yield* scratchDirectory;
+        const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+        const started = yield* waitForPids(pids, 2);
+        yield* handle.kill({ killSignal: "SIGKILL" });
+        yield* kill(yield* running(started));
+        expect(yield* leftovers(tmp)).toHaveLength(2);
+        yield* fs.remove(root, { recursive: true });
+        const other = yield* exampleRepo(
+          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+        );
+        const next = yield* catchwireIn({ cwd: other, env: { TMPDIR: tmp } }, ["run"]);
+        expect(next).toMatchObject({ code: 0, stderr: "" });
+        expect(yield* leftovers(tmp)).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    live("on SIGINT while the [copy] open command runs, stops it and exits", () =>
+      Effect.gen(function* () {
+        const pids = `${yield* scratchDirectory}/pids`;
+        const copy = `
+[copy]
+open = ["sh", "-c", "echo $$ > \\"$0\\"; exec sleep 30", "${pids}"]
+close = ["true"]
+`;
+        const root = yield* exampleRepo(
+          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })], fakeConfig([], copy)),
+        );
+        const tmp = yield* scratchDirectory;
+        const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+        const opening = yield* waitForPids(pids, 1);
+        const interrupted = yield* Clock.currentTimeMillis;
+        yield* handle.kill({ killSignal: "SIGINT" });
+        expect((yield* outputOf(handle)).code).toBe(130);
+        expect((yield* Clock.currentTimeMillis) - interrupted).toBeLessThan(5000);
+        expect(yield* running(opening)).toStrictEqual([]);
+        expect(yield* leftovers(tmp)).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    live("on SIGINT while it stops a harness, still kills the harness's detached process", () =>
+      Effect.gen(function* () {
+        const pids = `${yield* scratchDirectory}/pids`;
+        const root = yield* exampleRepo(
+          fakeRepo(
+            [fakeMutant("the harness answers", { title: "hang" })],
+            fakeConfig(["--detach", "--deaf", "--stubborn", `--pid-file=${pids}`]).replace(
+              'tests = ["checks/*.txt"]',
+              'tests = ["checks/*.txt"]\ntimeout = 1',
+            ),
+          ),
+        );
+        const handle = yield* startCatchwire(
+          { cwd: root, env: { TMPDIR: yield* scratchDirectory } },
+          ["run"],
+        );
+        const started = yield* waitForPids(pids, 2);
+        yield* Effect.sleep(Duration.millis(1500));
+        yield* handle.kill({ killSignal: "SIGINT" });
+        expect((yield* outputOf(handle)).code).toBe(130);
+        expect(yield* running(started)).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
   });
 });

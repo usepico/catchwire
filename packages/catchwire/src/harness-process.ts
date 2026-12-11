@@ -79,7 +79,7 @@ const closeTree = <A, E, R>(live: Live, before: Effect.Effect<A, E, R>) =>
     yield* Scope.close(live.scope, Exit.void);
     yield* killAll(tree);
     return result;
-  });
+  }).pipe(Effect.uninterruptible);
 
 const stop = (live: Live, broken: string) =>
   closeTree(live, Effect.succeed({ broken, stderr: [...live.stderrTail] } satisfies Broken));
@@ -184,7 +184,7 @@ const shutdown = (live: Live) =>
       }
       return extra;
     }),
-  ).pipe(Effect.uninterruptible);
+  );
 
 const isBroken = (value: Live | Broken): value is Broken => "broken" in value;
 

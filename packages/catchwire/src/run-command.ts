@@ -19,7 +19,7 @@ import {
 } from "./mutant-run.ts";
 import { catalogPaths, checkRepo, reportProblems } from "./repo-check.ts";
 import { configFile, type RepoConfig, repoConfig } from "./repo-config.ts";
-import { withRepoCopy } from "./repo-copy.ts";
+import { copyDirectory, withRepoCopy } from "./repo-copy.ts";
 import {
   baselineFailureLine,
   baselineSummary,
@@ -133,10 +133,11 @@ const run = (options: {
     );
     if (Result.isFailure(selects)) return yield* selects.failure;
     const dirty = yield* hasUncommittedChanges;
-    yield* closeStaleCopies.pipe(
+    const directory = yield* copyDirectory;
+    yield* closeStaleCopies(directory).pipe(
       Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
     );
-    yield* withRepoCopy(config, (copy) =>
+    yield* withRepoCopy(config, directory, (copy) =>
       runInCopy(copy, config, lineOf, {
         selects: selects.success,
         shard: options.shard,

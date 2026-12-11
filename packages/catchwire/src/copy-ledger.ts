@@ -23,22 +23,16 @@ export const ownPid = process.pid;
 
 export const temporaryDirectory = Config.String("TMPDIR").pipe(Config.withDefault("/tmp"));
 
-const ledger = Effect.gen(function* () {
-  const path = yield* Path.Path;
-  return path.join(yield* temporaryDirectory, "catchwire-copies");
-});
-
-const entryFile = (name: string) =>
+const entryFile = (directory: string, name: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
-    return path.join(yield* ledger, `${name}.json`);
+    return path.join(directory, `${name}.json`);
   });
 
-export const recordCopy = (entry: CopyEntry) =>
+export const recordCopy = (directory: string, entry: CopyEntry) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const file = yield* entryFile(entry.name);
-    yield* fs.makeDirectory(yield* ledger, { recursive: true });
+    const file = yield* entryFile(directory, entry.name);
     yield* fs.writeFileString(`${file}.tmp`, yield* encodeEntry(entry));
     yield* fs.rename(`${file}.tmp`, file);
   });
@@ -68,12 +62,12 @@ const closeEntry = (entry: CopyEntry) =>
     return failure !== undefined && (yield* isGone(entry)) ? undefined : failure;
   });
 
-export const closeCopy = (entry: CopyEntry) =>
+export const closeCopy = (directory: string, entry: CopyEntry) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const failure = yield* closeEntry(entry);
     if (failure === undefined || entry.path === undefined)
-      yield* fs.remove(yield* entryFile(entry.name), { force: true });
+      yield* fs.remove(yield* entryFile(directory, entry.name), { force: true });
     return failure;
   });
 
@@ -106,15 +100,18 @@ const ownerOf = (name: string): number | undefined => {
   return pid === undefined ? undefined : Number(pid);
 };
 
-export const closeStaleCopies = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const directory = yield* ledger;
-  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
-  for (const name of names) {
-    const owner = ownerOf(name);
-    if (owner === undefined || (yield* isRunning(owner))) continue;
-    if (name.endsWith(".tmp")) yield* fs.remove(path.join(directory, name), { force: true });
-    else yield* closeStale(directory, name, name.replace(/\.closing-\d+$/u, ""));
-  }
-});
+const ledgerFile = /\.json(\.tmp|\.closing-\d+)?$/u;
+
+export const closeStaleCopies = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
+    for (const name of names) {
+      if (!ledgerFile.test(name)) continue;
+      const owner = ownerOf(name);
+      if (owner === undefined || (yield* isRunning(owner))) continue;
+      if (name.endsWith(".tmp")) yield* fs.remove(path.join(directory, name), { force: true });
+      else yield* closeStale(directory, name, name.replace(/\.closing-\d+$/u, ""));
+    }
+  });

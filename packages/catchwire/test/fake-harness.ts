@@ -13,7 +13,7 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source;
 // "vanish" reports not-found while a mutant is applied; "extra line" fails and then writes a
 // line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
-// --detach starts the process of "hang" in a process group of its own.
+// --detach starts the process of "hang" in a process group of its own. --stubborn ignores SIGTERM.
 // --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
 export const fakeHarness = `
 const { appendFileSync, readFileSync } = require("node:fs");
@@ -30,8 +30,11 @@ if (flags.includes("--exit-at-start")) {
   process.stderr.write("cannot start: no runtime\\n");
   process.exit(3);
 }
-// A silent or deaf harness exits on its own, so a run that fails to stop it leaves no process for long.
-if (flags.includes("--silent") || flags.includes("--deaf")) setTimeout(() => process.exit(0), 20000);
+// A silent, deaf or stubborn harness exits on its own, so a run that fails to stop it leaves no
+// process for long.
+if (["--silent", "--deaf", "--stubborn"].some((flag) => flags.includes(flag)))
+  setTimeout(() => process.exit(0), 20000);
+if (flags.includes("--stubborn")) process.on("SIGTERM", () => {});
 if (flags.includes("--garbled-handshake")) console.log("hello");
 else if (!flags.includes("--silent")) console.log(JSON.stringify({ catchwire: flags.includes("--version-2") ? 2 : 1 }));
 const handle = (line) => {
@@ -125,17 +128,16 @@ export const runIn = (tree: Tree, args: ReadonlyArray<string> = []) =>
     return { ...result, root, tmp };
   });
 
+export const copyDirectoryIn = (tmp: string) => `${tmp}/catchwire-${process.getuid?.()}`;
+
 export const leftovers = (tmp: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const copies = (yield* fs.readDirectory(tmp)).filter((name) => name !== "catchwire-copies");
-    const ledger = yield* fs
-      .readDirectory(path.join(tmp, "catchwire-copies"))
-      .pipe(Effect.orElseSucceed(() => []));
-    return [...copies, ...ledger.map((name) => `catchwire-copies/${name}`)].toSorted((a, b) =>
-      a.localeCompare(b),
-    );
+    const own = copyDirectoryIn(tmp);
+    const others = (yield* fs.readDirectory(tmp)).filter((name) => name !== path.basename(own));
+    const inside = yield* fs.readDirectory(own).pipe(Effect.orElseSucceed(() => []));
+    return [...others, ...inside].toSorted((a, b) => a.localeCompare(b));
   });
 
 export const running = (pids: ReadonlyArray<number>) =>

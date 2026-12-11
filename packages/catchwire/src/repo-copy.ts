@@ -2,6 +2,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { commandOutput } from "./command-output.ts";
@@ -19,6 +20,31 @@ export class CopyFailed extends Schema.TaggedError<CopyFailed, { readonly brand:
   "CopyFailed",
   { message: Schema.String },
 ) {}
+
+const ownUid = process.getuid?.();
+
+export const copyDirectory = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.join(
+    yield* fs.realPath(yield* temporaryDirectory),
+    `catchwire-${ownUid ?? "user"}`,
+  );
+  yield* fs
+    .makeDirectory(directory, { mode: 0o700 })
+    .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
+  const info = yield* fs.stat(directory);
+  const owned =
+    info.type === "Directory" &&
+    (info.mode & 0o077) === 0 &&
+    Option.getOrUndefined(info.uid) === ownUid &&
+    (yield* fs.realPath(directory)) === directory;
+  if (!owned)
+    return yield* new CopyFailed({
+      message: `bad ownership or modes for directory ${directory}: it must be a directory only this user can use`,
+    });
+  return directory;
+});
 
 const named = (argv: ReadonlyArray<string>, name: string) =>
   argv.map((arg) => arg.replaceAll("{name}", name));
@@ -80,36 +106,41 @@ const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
     return copy;
   });
 
-const openCopy = (config: RepoConfig) =>
+const openCopy = (
+  config: RepoConfig,
+  directory: string,
+  restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const root = path.resolve(".");
     const name = `catchwire-${ownPid}-1`;
-    const builtIn = path.join(yield* temporaryDirectory, name);
+    const builtIn = path.join(directory, name);
     const opening: CopyEntry =
       config.copy === undefined
-        ? { name, close: ["rm", "-rf", builtIn], cwd: root, path: builtIn }
+        ? { name, close: ["rm", "-rf", builtIn], cwd: directory, path: builtIn }
         : { name, close: named(config.copy.close, name), cwd: root };
-    yield* recordCopy(opening);
-    const copy = yield* (
+    yield* recordCopy(directory, opening);
+    const copy = yield* restore(
       config.copy === undefined
         ? copyBuiltIn(root, builtIn)
-        : copyByCommand(root, named(config.copy.open, name))
-    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(opening))));
+        : copyByCommand(root, named(config.copy.open, name)),
+    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(directory, opening))));
     const entry = { ...opening, path: copy };
-    if (opening.path === undefined) yield* recordCopy(entry);
+    if (opening.path === undefined) yield* recordCopy(directory, entry);
     return { copy, entry };
   });
 
 export const withRepoCopy = <A, E, R>(
   config: RepoConfig,
+  directory: string,
   use: (copy: string) => Effect.Effect<A, E, R>,
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { copy, entry } = yield* openCopy(config);
+      const { copy, entry } = yield* openCopy(config, directory, restore);
       const exit = yield* Effect.exit(restore(use(copy)));
-      const failure = yield* closeCopy(entry);
+      const failure = yield* closeCopy(directory, entry);
       if (failure === undefined) return yield* exit;
       if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: failure });
       yield* Console.error(`catchwire: ${failure}`);

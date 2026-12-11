@@ -281,12 +281,21 @@ from pico's `scripts/mutate-shard.ts`.
 catchwire never writes the working tree. It runs every mutant in one copy of the repo; PR 5 makes
 that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
 
-- Without `[copy]`, catchwire copies the repo into `$TMPDIR/catchwire-<pid>-<n>`: first with
-  `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones them on
-  btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`. The system temp
-  directory keeps the copy out of the repo's test and lint globs.
+Each run keeps its copies and their ledger in `$TMPDIR/catchwire-<uid>`, with the uid of the user
+who runs it. The system temp directory keeps them out of the repo's test and lint globs. A later run
+executes the close commands this directory holds, so like tmux's socket directory it must belong to
+the user and give no one else any access. catchwire creates it with mode 0700. When it exists with
+another owner, other modes, or as a symlink, the run stops with exit code 2 before any test runs:
+`catchwire: bad ownership or modes for directory <dir>: it must be a directory only this user can
+use`, worded like ssh's `bad ownership or modes for directory`.
+
+- Without `[copy]`, catchwire copies the repo into `$TMPDIR/catchwire-<uid>/catchwire-<pid>-<n>`:
+  first with `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones
+  them on btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`, run in the
+  copy directory, so a working tree removed after a killed run does not block the cleanup.
 - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
-  path, then runs `close` in the repo root to remove it. A path that is empty, is not a directory,
+  path, then runs `close` in the repo root to remove it. Ctrl-C stops a running `open`, and the run
+  then closes whatever it opened. A path that is empty, is not a directory,
   or overlaps the working tree stops the run with exit code 2 before any test runs. A path
   overlaps when, after symlinks resolve, it is the working tree, lies inside it, or contains it.
   `{name}` in either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder
@@ -294,7 +303,7 @@ that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
   checkout in place of copying it.
 
 A run that is killed cannot close its copy, so each run records its copies in a ledger:
-`$TMPDIR/catchwire-copies/<name>.json`, one file per open copy, written to a temporary file and
+`$TMPDIR/catchwire-<uid>/<name>.json`, one file per open copy, written to a temporary file and
 renamed into place. The entry is named after the copy, so it carries the run's pid. It holds the
 close command with the directory to run it in, and the copy's path: the built-in copy's path from
 the start, and the path `open` printed once it returns. Before it opens its own copy, a run closes
@@ -365,7 +374,8 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
 - A test may start a process in a process group of its own, which the group kill misses. Each time
   the core stops a harness, it first lists the harness's descendants by parent pid, and after the
   group kill it sends SIGKILL to those still running (`closeTree` in
-  [`harness-process.ts`](../packages/catchwire/src/harness-process.ts)). A process that left the
+  [`harness-process.ts`](../packages/catchwire/src/harness-process.ts)). Ctrl-C does not cut a
+  stop short. A process that left the
   harness's tree before the core stops the harness, such as a daemon that forked twice, a child a
   finished test left behind, or a process a harness starts and abandons while it shuts down, is out
   of reach.
