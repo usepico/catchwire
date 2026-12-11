@@ -17,12 +17,12 @@ sketch replaces it with links to the code.
 The repo is a bun workspace. Dependencies point one way: the core and every harness depend on the
 protocol package, and never on each other.
 
-| Package                    | npm name                                              | State                                                                                    |
-| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check` and `run` exist                                                |
-| `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]               |
-| `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report; preset: `vitest` |
-| `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency              |
+| Package                    | npm name                                              | State                                                                                                |
+| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check` and `run` exist                                                            |
+| `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]                           |
+| `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report; presets: `vitest`, `nextest` |
+| `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency                          |
 
 [protocol]: ../packages/protocol/src/protocol.ts
 
@@ -356,7 +356,8 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
 - `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
   name contains `title`. For vitest the full name is the describe titles and the test title joined
   as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
-  against it.
+  against it. For a Rust test it is the test path that nextest and libtest print, such as
+  `tests::adds`, without the test binary.
 - `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
   `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
   carries `reason`: `assertion`, `thrown`, or `timeout` when the framework's own test timeout
@@ -414,6 +415,37 @@ lists vitest's descendants, stops vitest, then kills those still running (`killT
 [`process-tree.ts`](../packages/harness-command/src/process-tree.ts)), so a test's process in a
 group of its own does not outlive a core that was killed with SIGKILL.
 
+`catchwire-command nextest [-- <launcher>...]` is its preset for Rust, in
+[`nextest-preset.ts`](../packages/harness-command/src/nextest-preset.ts). For each request it runs
+
+```text
+<launcher> --manifest-path <package manifest> --tool-config-file catchwire:<temporary file> --profile catchwire --no-tests=pass -E test(~<title with escapes>)
+```
+
+The launcher defaults to `cargo nextest run`; a repo that starts nextest another way names its
+launcher, such as `-- cargo +nightly nextest run`. The package manifest is the nearest
+`Cargo.toml` at or above the catcher's file that has a `[package]` table (`packageManifest`), so
+in a workspace only the package that holds the file runs, and two packages with a test titled
+`adds` never both run. The preset runs every test binary of that package; it does not narrow the
+run to the binary that holds the file, such as one integration test in `tests/`. The temporary tool
+config defines the profile `catchwire`, whose `junit.path` is a temporary file. nextest ranks a
+`--tool-config-file` below the repo's own `.config/nextest.toml`, so a repo needs no nextest config
+for catchwire, and its default profile, such as a `slow-timeout`, still applies. The title becomes
+nextest's contains matcher with every character other than a letter, a digit, `_` and `:` written
+as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
+
+The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
+`assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`
+with a message of its own panics with that message and counts as `thrown`. nextest's own
+`slow-timeout` termination is a `timeout`, and any other failure is `thrown`. A title that matches
+no test, or only `#[ignore]` tests, is `not-found`: nextest reports neither, so the preset never
+replies `skipped`. When nextest exits non-zero with no failed test, as when the mutated crate does
+not compile, the preset writes the end of cargo's output to stderr and exits, so the run is broken.
+When its stdin closes mid-run, the preset stops nextest the way the vitest preset stops vitest,
+and nextest stops the tests it started, each in a process group of its own. Both presets run their
+command and keep the end of its output through `runTestCommand` in
+[`test-command.ts`](../packages/harness-command/src/test-command.ts).
+
 ## Verdicts
 
 The core decides every verdict, so a third-party harness cannot change the rules. `verdictOf` in
@@ -462,7 +494,7 @@ shipyard config.
 | 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                                                 |
 | 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, catchwire's own catalog of the behaviors this PR adds, and shipyard's `mutate` command |
 | 3   | `catchwire changed <base>`, and catalog entries for the behaviors of `check`                                                                                          |
-| 4   | a nextest preset and compile-diagnostic catchers                                                                                                                      |
+| 4   | compile-diagnostic catchers                                                                                                                                           |
 | 5   | one source copy per worker in parallel, and `--json` results                                                                                                          |
 | 6   | the persistent vitest harness                                                                                                                                         |
 | 7   | `catchwire diff <base> <head>`: added, removed, and renamed mutant ids                                                                                                |
