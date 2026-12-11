@@ -123,3 +123,17 @@ file = "packages/harness-command/src/vitest-preset.ts"
 find = '(run.code !== 0 && !run.failedElsewhere)'
 replace = '(run.code !== 0)'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports the requested test file, not a file whose path extends its name" }
+
+[[mutant]]
+id = "catchwire-command keeps at most the last 64 KiB of vitest's output"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'return joined.slice(-keptBytes);'
+replace = 'return joined.slice(-3 * keptBytes);'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }
+
+[[mutant]]
+id = "catchwire-command starts the kept output at a whole character"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'while (start < 3 && isContinuationByte(bytes[start])) start++;'
+replace = ''
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }

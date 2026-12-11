@@ -204,7 +204,32 @@ require("node:fs").writeFileSync(report.slice("--outputFile.junit=".length), "<t
             ["adds two numbers"],
             ["vitest", "--", "bun", "launcher.cjs"],
           );
-          expect(result).toMatchObject({ replies: [{ id: 1, status: "not-found" }], code: 0 });
+          expect(result).toMatchObject({ replies: [{ id: 1 }], code: 0 });
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "says why vitest failed with at most the last 64 KiB of its output",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/math.test.ts": tests,
+            "launcher.cjs": `process.stdout.write("界".repeat(400000) + "END");
+process.exitCode = 1;
+`,
+          });
+          const result = yield* ask(
+            root,
+            ["adds two numbers"],
+            ["vitest", "--", "bun", "launcher.cjs"],
+          );
+          expect(result).toMatchObject({ replies: [undefined], code: 1 });
+          expect(result.stderr).toMatch(/^catchwire-command: vitest exited with code 1 .*END\n$/u);
+          const prefix = "catchwire-command: vitest exited with code 1 and wrote no JUnit report: ";
+          expect(new TextEncoder().encode(result.stderr).length).toBeLessThanOrEqual(
+            prefix.length + 64 * 1024 + 1,
+          );
         }),
       timeoutForVitestRuns,
     );

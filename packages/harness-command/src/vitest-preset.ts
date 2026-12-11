@@ -23,7 +23,23 @@ const reasonOf = (type: string): FailureReason =>
 
 const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
 
-const keptOutput = 64 * 1024;
+const keptBytes = 64 * 1024;
+
+const lastBytes = (kept: Uint8Array, chunk: Uint8Array): Uint8Array => {
+  const joined = new Uint8Array(kept.length + chunk.length);
+  joined.set(kept);
+  joined.set(chunk, kept.length);
+  return joined.slice(-keptBytes);
+};
+
+const isContinuationByte = (byte: number | undefined): boolean =>
+  byte !== undefined && (byte & 0xc0) === 0x80;
+
+const fromCharacterStart = (bytes: Uint8Array): Uint8Array => {
+  let start = 0;
+  while (start < 3 && isContinuationByte(bytes[start])) start++;
+  return bytes.subarray(start);
+};
 
 // vitest's file filter matches every path that starts with the requested one, so a run of
 // src/add.test.ts reports the tests of src/add.test.tsx too.
@@ -100,18 +116,11 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
         },
       ),
     );
-    const [output, code] = yield* Effect.all(
-      [
-        Stream.decodeText(handle.all).pipe(
-          Stream.runFold(
-            () => "",
-            (kept, chunk: string) => (kept + chunk).slice(-keptOutput),
-          ),
-        ),
-        handle.exitCode,
-      ],
+    const [outputBytes, code] = yield* Effect.all(
+      [Stream.runFold(handle.all, () => new Uint8Array(), lastBytes), handle.exitCode],
       { concurrency: 2 },
     ).pipe(Effect.onInterrupt(() => killTree(handle)));
+    const output = new TextDecoder().decode(fromCharacterStart(outputBytes));
     const xml = yield* fs.readFileString(report).pipe(Effect.option);
     if (xml._tag === "None")
       return yield* new CannotRun({
