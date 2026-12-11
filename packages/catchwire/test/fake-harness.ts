@@ -55,7 +55,7 @@ process.stdin.on("data", (chunk) => {
     buffered = buffered.slice(at + 1);
   }
 });
-process.stdin.on("end", () => process.exit(0));
+if (!flags.includes("--deaf")) process.stdin.on("end", () => process.exit(0));
 `;
 
 const tomlString = (text: string): string => JSON.stringify(text);

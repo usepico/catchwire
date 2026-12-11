@@ -85,10 +85,9 @@ const exited = (live: Live, before: string) =>
 const silent = (live: Live, timeoutMs: number, what: string) =>
   stop(live, `the harness sent no ${what} within ${timeoutMs / 1000}s, so catchwire stopped it`);
 
-const start = (spec: HarnessSpec, cwd: string) =>
+const startIn = (scope: Scope.Closeable, spec: HarnessSpec, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const scope = yield* Scope.make();
     const stdin = yield* Queue.unbounded<string, Cause.Done>();
     const lines = yield* Queue.unbounded<string, Cause.Done | PlatformError.PlatformError>();
     const [command = "", ...args] = spec.command;
@@ -141,6 +140,14 @@ const start = (spec: HarnessSpec, cwd: string) =>
       });
     }
     return live;
+  });
+
+const start = (spec: HarnessSpec, cwd: string) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    return yield* startIn(scope, spec, cwd).pipe(
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
   });
 
 const shutdown = (live: Live) =>

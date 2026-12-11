@@ -100,6 +100,25 @@ describe("catchwire run: the working tree", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
+    live("on SIGINT while a harness has not shaken hands yet, stops that harness too", () =>
+      Effect.gen(function* () {
+        const pids = `${yield* scratchDirectory}/pids`;
+        const tmp = yield* scratchDirectory;
+        const root = yield* exampleRepo(
+          fakeRepo(
+            [fakeMutant("the value is one", { title: "expect 1" })],
+            fakeConfig(["--silent", "--deaf", `--pid-file=${pids}`]),
+          ),
+        );
+        const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+        const started = yield* waitForPids(pids, 1);
+        yield* handle.kill({ killSignal: "SIGINT" });
+        expect((yield* outputOf(handle)).code).toBe(130);
+        expect(yield* running(started)).toStrictEqual([]);
+        expect(yield* leftovers(tmp)).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
     live("leaves alone the copy of a run that is still going", () =>
       Effect.gen(function* () {
         const pids = `${yield* scratchDirectory}/pids`;
