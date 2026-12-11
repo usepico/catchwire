@@ -14,7 +14,13 @@ const DiffDocument = Schema.Struct({
   added: Schema.Array(Schema.Struct({ ...at, id: Schema.String, file: Schema.String })),
   removed: Schema.Array(Schema.Struct({ ...at, id: Schema.String, file: Schema.String })),
   renamed: Schema.Array(
-    Schema.Struct({ ...at, from: Schema.String, to: Schema.String, file: Schema.String }),
+    Schema.Struct({
+      ...at,
+      from: Schema.String,
+      to: Schema.String,
+      file: Schema.String,
+      parts: Schema.optionalKey(Parts),
+    }),
   ),
   changed: Schema.Array(
     Schema.Struct({ ...at, id: Schema.String, file: Schema.String, parts: Parts }),
@@ -42,11 +48,12 @@ export const diffDocument = (
     ...sides,
     added: diff.added.map(entry),
     removed: diff.removed.map(entry),
-    renamed: diff.renamed.map(({ from, to }) => ({
+    renamed: diff.renamed.map(({ from, to, parts }) => ({
       ...located(to),
       from: from.mutant.id,
       to: to.mutant.id,
       file: to.mutant.edits[0].file,
+      ...(parts.length === 0 ? {} : { parts }),
     })),
     changed: diff.changed.map(({ head, parts }) => ({ ...entry(head), parts })),
     unchanged: diff.unchanged,
@@ -56,13 +63,18 @@ export const diffDocument = (
 const line = ({ catalog, line, mutant }: Planned, message: string): string =>
   `${place(catalog, line)}: ${quoted(mutant.id)}: ${message}`;
 
-const partsText = (parts: ReadonlyArray<Part>): string => parts.join(" and ");
+const changedText = (parts: ReadonlyArray<Part>): string => `changed (${parts.join(" and ")})`;
 
 export const diffLines = (diff: MutantDiff): ReadonlyArray<string> => [
   ...diff.added.map((planned) => line(planned, "added")),
   ...diff.removed.map((planned) => line(planned, "removed")),
-  ...diff.renamed.map(({ from, to }) => line(to, `renamed from ${quoted(from.mutant.id)}`)),
-  ...diff.changed.map(({ head, parts }) => line(head, `changed (${partsText(parts)})`)),
+  ...diff.renamed.map(({ from, to, parts }) =>
+    line(
+      to,
+      `renamed from ${quoted(from.mutant.id)}${parts.length === 0 ? "" : `, ${changedText(parts)}`}`,
+    ),
+  ),
+  ...diff.changed.map(({ head, parts }) => line(head, changedText(parts))),
 ];
 
 export const diffSummary = (

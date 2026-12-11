@@ -54,7 +54,12 @@ const DiffJson = Schema.fromJsonString(
     added: Schema.Array(Schema.Struct({ ...Entry.fields, id: Schema.String })),
     removed: Schema.Array(Schema.Struct({ ...Entry.fields, id: Schema.String })),
     renamed: Schema.Array(
-      Schema.Struct({ ...Entry.fields, from: Schema.String, to: Schema.String }),
+      Schema.Struct({
+        ...Entry.fields,
+        from: Schema.String,
+        to: Schema.String,
+        parts: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
     ),
     changed: Schema.Array(
       Schema.Struct({ ...Entry.fields, id: Schema.String, parts: Schema.Array(Schema.String) }),
@@ -153,27 +158,48 @@ describe("catchwire diff", () => {
       }),
     );
 
-    it.effect("counts a mutant whose id and catcher title both change as removed and added", () =>
-      Effect.gen(function* () {
-        const root = yield* branchedRepo(base);
-        yield* commitTree(root, {
-          "mutants/math.toml": catalog(
-            sum,
-            strings,
-            mutant("sub returns the difference", { find: "a - b", replace: "a + b" }),
-            multiplies,
-          ),
-        });
-        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
-          code: 0,
-          stdout: lines(
-            'mutants/math.toml:16: "sub returns the difference": added',
-            'mutants/math.toml:16: "sub subtracts": removed',
-            "1 mutant added, 1 removed, 0 renamed, 0 changed, 3 unchanged in feature since main",
-          ),
-          stderr: "",
-        });
-      }),
+    it.effect(
+      "renames a mutant whose id and catcher title both change, and says its catcher changed",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          yield* commitTree(root, {
+            "mutants/math.toml": catalog(
+              sum,
+              strings,
+              mutant("sub returns the difference", { find: "a - b", replace: "a + b" }),
+              multiplies,
+            ),
+          });
+          expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              'mutants/math.toml:16: "sub returns the difference": renamed from "sub subtracts", changed (catcher)',
+              "0 mutants added, 0 removed, 1 renamed, 0 changed, 3 unchanged in feature since main",
+            ),
+            stderr: "",
+          });
+          const result = yield* catchwire(root, "diff", "--json", "main", "feature");
+          expect(result).toMatchObject({ code: 0, stderr: "" });
+          expect(yield* Schema.decodeEffect(DiffJson)(result.stdout)).toStrictEqual({
+            base: yield* sha(root, "main"),
+            head: yield* sha(root, "feature"),
+            added: [],
+            removed: [],
+            renamed: [
+              {
+                catalog: "mutants/math.toml",
+                line: 16,
+                from: "sub subtracts",
+                to: "sub returns the difference",
+                file: "src/math.ts",
+                parts: ["catcher"],
+              },
+            ],
+            changed: [],
+            unchanged: 3,
+          });
+        }),
     );
 
     it.effect("compares a diagnostic catcher's test and pinned lines as its catcher", () =>
@@ -304,7 +330,7 @@ catcher = { test = "src/math.ts", harness = "typecheck"${catcher} }
       }),
     );
 
-    it.effect("pairs removed and added mutants that are equal apart from id in catalog order", () =>
+    it.effect("pairs removed and added mutants with equal edits in catalog order", () =>
       Effect.gen(function* () {
         const negates = { find: "-a", replace: "a", title: "negates" };
         const root = yield* branchedRepo({

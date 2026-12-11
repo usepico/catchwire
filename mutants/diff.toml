@@ -20,16 +20,16 @@ replace = "const removed = before.filter(({ mutant }) => headIds.has(mutant.id))
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
 
 [[mutant]]
-id = "diff pairs a removed and an added mutant with equal edits and catcher as renamed"
+id = "diff pairs a removed and an added mutant with equal edits as renamed"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "if (from !== undefined) renamed.push({ from, to });"
+find = "if (from !== undefined) renamed.push({ from, to, parts: partsChanged(from.mutant, to.mutant) });"
 replace = ""
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
 
 [[mutant]]
-id = "diff renames a mutant only when its edits and catcher are unchanged"
+id = "diff renames a mutant only when its edits are unchanged"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
+find = "Equal.equals(candidate.mutant.edits, to.mutant.edits),"
 replace = "true,"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and replace both change as removed and added" }
 
@@ -156,13 +156,6 @@ replace = '''
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads a head named like a file in the working tree as a commit" }
 
 [[mutant]]
-id = "diff renames a mutant only when its edits are unchanged"
-file = "packages/catchwire/src/diff-rules.ts"
-find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
-replace = "Equal.equals(candidate.mutant.catcher, to.mutant.catcher),"
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and replace both change as removed and added" }
-
-[[mutant]]
 id = "diff pairs a base catalog git detects as moved only with its new path"
 file = "packages/catchwire/src/diff-rules.ts"
 find = "return moved.has(path) ? undefined : base.get(path);"
@@ -188,11 +181,11 @@ replace = "for (const to of added.toReversed()) {"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists renamed mutants in the head's order" }
 
 [[mutant]]
-id = "diff pairs mutants that are equal apart from id in catalog order"
+id = "diff pairs renamed mutants with equal edits in catalog order"
 file = "packages/catchwire/src/diff-rules.ts"
 find = "const from = removed.find("
 replace = "const from = removed.findLast("
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "pairs removed and added mutants that are equal apart from id in catalog order" }
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "pairs removed and added mutants with equal edits in catalog order" }
 
 [[mutant]]
 id = "diff lists removed mutants in the base's catalog order"
@@ -223,11 +216,32 @@ replace = "spawned(argv, cwd, () => Effect.succeed(new Uint8Array()));"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "lists the added, removed, renamed and changed mutants between two commits" }
 
 [[mutant]]
-id = "diff renames a mutant only when its catcher is unchanged"
+id = "diff names a renamed mutant whose catcher differs as changed in its catcher"
 file = "packages/catchwire/src/diff-rules.ts"
-find = "partsChanged(candidate.mutant, to.mutant).length === 0,"
-replace = "Equal.equals(candidate.mutant.edits, to.mutant.edits),"
-catcher = { test = "packages/catchwire/src/diff.test.ts", title = "counts a mutant whose id and catcher title both change as removed and added" }
+find = "renamed.push({ from, to, parts: partsChanged(from.mutant, to.mutant) })"
+replace = "renamed.push({ from, to, parts: [] })"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "renames a mutant whose id and catcher title both change, and says its catcher changed" }
+
+[[mutant]]
+id = "diff says on a renamed mutant's line that its catcher changed"
+file = "packages/catchwire/src/diff-report.ts"
+find = '${parts.length === 0 ? "" : `, ${changedText(parts)}`}'
+replace = ""
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "renames a mutant whose id and catcher title both change, and says its catcher changed" }
+
+[[mutant]]
+id = "diff --json gives a renamed mutant whose catcher changed the parts catcher"
+file = "packages/catchwire/src/diff-report.ts"
+find = "...(parts.length === 0 ? {} : { parts }),"
+replace = ""
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "renames a mutant whose id and catcher title both change, and says its catcher changed" }
+
+[[mutant]]
+id = "diff --json leaves parts out of a renamed mutant whose catcher is unchanged"
+file = "packages/catchwire/src/diff-report.ts"
+find = "...(parts.length === 0 ? {} : { parts }),"
+replace = "parts,"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints the same diff as one JSON document with --json" }
 
 [[mutant]]
 id = "diff names the commit of a duplicate id's first use in a catalog it read with git"
