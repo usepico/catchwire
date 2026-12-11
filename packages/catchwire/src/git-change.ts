@@ -52,6 +52,7 @@ export const changeSince = (base: string, head?: string) =>
         "-M",
         since,
         ...(head === undefined ? [] : [head]),
+        "--",
       ]),
     );
     const untracked =

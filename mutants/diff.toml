@@ -144,3 +144,13 @@ file = "packages/catchwire/src/repo-config.ts"
 find = "return yield* invalid({ message: `not valid TOML: ${parsed.failure}` });"
 replace = "return yield* Effect.die(parsed.failure);"
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when catchwire.toml is not valid TOML" }
+
+[[mutant]]
+id = "diff reads its head as a commit even when a file has its name"
+file = "packages/catchwire/src/git-change.ts"
+find = '''
+        ...(head === undefined ? [] : [head]),
+        "--",'''
+replace = '''
+        ...(head === undefined ? [] : [head]),'''
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "reads a head named like a file in the working tree as a commit" }

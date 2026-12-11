@@ -301,6 +301,17 @@ describe("catchwire diff", () => {
       }),
     );
 
+    it.effect("reads a head named like a file in the working tree as a commit", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        yield* commitTree(root, head);
+        yield* writeTree(root, { feature: "" });
+        const result = yield* catchwire(root, "diff", "main", "feature");
+        expect(result).toMatchObject({ code: 0, stderr: "" });
+        expect(result.stdout).toMatch(/^1 mutant added, 1 removed, 1 renamed, 1 changed, /mu);
+      }),
+    );
+
     it.effect("exits 2 on a base git cannot find", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
