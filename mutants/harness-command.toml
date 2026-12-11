@@ -36,8 +36,8 @@ catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title =
 [[mutant]]
 id = "catchwire-command starts vitest with the launcher after --"
 file = "packages/harness-command/src/harness-command.ts"
-find = 'launcher.length === 0 ? defaultLauncher : launcher'
-replace = 'defaultLauncher'
+find = 'launcher.length === 0 ? VitestPreset.defaultLauncher : launcher'
+replace = 'VitestPreset.defaultLauncher'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs vitest with the launcher given after --" }
 
 [[mutant]]
@@ -91,7 +91,7 @@ catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title =
 
 [[mutant]]
 id = "catchwire-command stops the processes of its test that left vitest's process group"
-file = "packages/harness-command/src/vitest-preset.ts"
+file = "packages/harness-command/src/test-command.ts"
 find = ').pipe(Effect.onInterrupt(() => killTree(handle)));'
 replace = ');'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
@@ -126,14 +126,100 @@ catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title =
 
 [[mutant]]
 id = "catchwire-command keeps at most the last 64 KiB of vitest's output"
-file = "packages/harness-command/src/vitest-preset.ts"
+file = "packages/harness-command/src/test-command.ts"
 find = 'return joined.slice(-keptBytes);'
 replace = 'return joined.slice(-3 * keptBytes);'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }
 
 [[mutant]]
 id = "catchwire-command starts the kept output at a whole character"
-file = "packages/harness-command/src/vitest-preset.ts"
+file = "packages/harness-command/src/test-command.ts"
 find = 'while (start < 3 && isContinuationByte(bytes[start])) start++;'
 replace = ''
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "says why vitest failed with at most the last 64 KiB of its output" }
+
+[[mutant]]
+id = "catchwire-command nextest matches the catcher's title literally"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '''title.replace(/[^\w:]/gu, (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`)'''
+replace = 'title'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "matches the title literally, as a part of the test's path" }
+
+[[mutant]]
+id = "catchwire-command nextest tells a failed Rust assertion from another panic"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '/panicked at [^\n]*\nassertion/u'
+replace = '/panicked at [^\n]*\nAssertion/u'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command reads the panic message from the body of a JUnit failure"
+file = "packages/harness-command/src/junit-report.ts"
+find = 'text: tag.kind === "open" ? tag.text : "",'
+replace = 'text: "",'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command nextest reports nextest's own test timeout as a timeout"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'type === "test timeout"'
+replace = 'type === "timeout"'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command nextest reports a title that matches no test as not-found"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'status: cases.length > 0 ? "passed" : "not-found"'
+replace = 'status: "passed"'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command nextest runs a title that matches no test without failing"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '"--no-tests=pass",'
+replace = ''
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command nextest runs the catcher even when the repo's default-filter leaves it out"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '"--ignore-default-filter",'
+replace = ''
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "shakes hands, then reports what each requested test did" }
+
+[[mutant]]
+id = "catchwire-command nextest runs only the package that holds the catcher's file"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '''
+      "--package",
+      name,'''
+replace = ''
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs only the tests of the package whose directory holds the catcher's file" }
+
+[[mutant]]
+id = "catchwire-command nextest skips a Cargo.toml without a [package] table"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'Option.flatMap(decodePackage),'
+replace = 'Option.map(() => ({ package: { name: "a" } })),'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs only the tests of the package whose directory holds the catcher's file" }
+
+[[mutant]]
+id = "catchwire-command nextest exits when nextest fails with no failed test"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'if (code !== 0)'
+replace = 'if (code < 0)'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command nextest exits when nextest writes no JUnit report"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'if (xml._tag === "None")'
+replace = 'if (xml._tag === "None" && code !== 0)'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command starts nextest with the launcher after --"
+file = "packages/harness-command/src/harness-command.ts"
+find = 'launcher.length === 0 ? NextestPreset.defaultLauncher : launcher'
+replace = 'NextestPreset.defaultLauncher'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }

@@ -1,6 +1,7 @@
 export interface Failure {
   readonly type: string;
   readonly message: string;
+  readonly text: string;
 }
 
 export interface TestCase {
@@ -15,6 +16,7 @@ interface Tag {
   readonly name: string;
   readonly attributes: ReadonlyMap<string, string>;
   readonly kind: "open" | "close" | "empty";
+  readonly text: string;
 }
 
 const entities: Readonly<Record<string, string>> = {
@@ -60,8 +62,14 @@ const tagAt = (xml: string, start: number): { readonly tag?: Tag; readonly end: 
   const end = xml.indexOf(">", position);
   if (end === -1) return { end: xml.length };
   const empty = xml[end - 1] === "/";
+  const next = xml.indexOf("<", end + 1);
   return {
-    tag: { name: tagName, attributes, kind: closing ? "close" : empty ? "empty" : "open" },
+    tag: {
+      name: tagName,
+      attributes,
+      kind: closing ? "close" : empty ? "empty" : "open",
+      text: decoded(xml.slice(end + 1, next === -1 ? xml.length : next)),
+    },
     end: end + 1,
   };
 };
@@ -95,6 +103,7 @@ export const testCases = (xml: string): ReadonlyArray<TestCase> => {
         current.failure = {
           type: tag.attributes.get("type") ?? "",
           message: tag.attributes.get("message") ?? "",
+          text: tag.kind === "open" ? tag.text : "",
         };
     }
   }

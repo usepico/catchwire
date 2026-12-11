@@ -15,18 +15,26 @@ const main = `${import.meta.dirname}/../src/main.ts`;
 const catchwireMain = `${import.meta.dirname}/../../catchwire/src/main.ts`;
 const workspaceModules = `${import.meta.dirname}/../../../node_modules`;
 
-export const vitestRepo = (files: Readonly<Record<string, string>>) =>
+export const exampleRepo = (files: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* fs.realPath(
       yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-command-example-" }),
     );
-    yield* fs.symlink(path.resolve(workspaceModules), path.join(root, "node_modules"));
-    for (const [file, text] of Object.entries({ "package.json": '{"type":"module"}', ...files })) {
+    for (const [file, text] of Object.entries(files)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
       yield* fs.writeFileString(path.join(root, file), text);
     }
+    return root;
+  });
+
+export const vitestRepo = (files: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* exampleRepo({ "package.json": '{"type":"module"}', ...files });
+    yield* fs.symlink(path.resolve(workspaceModules), path.join(root, "node_modules"));
     return root;
   });
 
@@ -90,6 +98,8 @@ export const killed = (pid: number) =>
   }).pipe(Effect.scoped, Effect.ignore);
 
 export const harnessCommand: ReadonlyArray<string> = ["bun", main, "vitest"];
+
+export const nextestCommand: ReadonlyArray<string> = ["bun", main, "nextest"];
 
 // Starts the catchwire CLI in `cwd` with its own TMPDIR, so the run's copy stays out of other tests.
 export const startCatchwireRun = (cwd: string, tmp: string) =>
