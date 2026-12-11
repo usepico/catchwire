@@ -153,9 +153,18 @@ describe("group", () => {
 
 test("src/named.test.ts", () => expect(1).toBe(1));
 `,
+            "src/alone.test.ts": `import { expect, test } from "vitest";
+
+test("src/alone.test.ts", () => expect(1).toBe(2));
+`,
           });
-          const result = yield* ask(root, ["src/named.test.ts"], undefined, "src/named.test.ts");
-          expect(result).toMatchObject({ replies: [{ id: 1, status: "passed" }], code: 0 });
+          const passing = yield* ask(root, ["src/named.test.ts"], undefined, "src/named.test.ts");
+          expect(passing).toMatchObject({ replies: [{ id: 1, status: "passed" }], code: 0 });
+          const failing = yield* ask(root, ["src/alone.test.ts"], undefined, "src/alone.test.ts");
+          expect(failing).toMatchObject({
+            replies: [{ id: 1, status: "failed", reason: "assertion" }],
+            code: 0,
+          });
         }),
       timeoutForVitestRuns,
     );

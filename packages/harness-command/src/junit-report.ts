@@ -6,6 +6,7 @@ export interface Failure {
 export interface TestCase {
   readonly classname: string;
   readonly name: string;
+  readonly seconds: number;
   readonly skipped: boolean;
   readonly failure: Failure | undefined;
 }
@@ -80,6 +81,7 @@ export const testCases = (xml: string): ReadonlyArray<TestCase> => {
       current = {
         classname: tag.attributes.get("classname") ?? "",
         name: tag.attributes.get("name") ?? "",
+        seconds: Number(tag.attributes.get("time") ?? "0"),
         skipped: false,
         failure: undefined,
       };

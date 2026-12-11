@@ -22,11 +22,14 @@ const reasonOf = (type: string): FailureReason =>
 
 const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
 
-// vitest reports a test file that fails to load as one failed testcase named after the file. A
-// failing hook gets a testcase named after its suite too, beside those of the tests it skipped.
+// vitest reports a test file that fails to load as its only testcase, named after the file and
+// timed 0. A failing hook gets a testcase named after its suite too, after the tests it skipped.
 const loadErrorOf = (cases: ReadonlyArray<TestCase>): Failure | undefined => {
   const [only, ...others] = cases;
-  return only !== undefined && others.length === 0 && only.name === only.classname
+  return only !== undefined &&
+    others.length === 0 &&
+    only.name === only.classname &&
+    only.seconds === 0
     ? only.failure
     : undefined;
 };

@@ -81,3 +81,10 @@ file = "packages/harness-command/src/vitest-preset.ts"
 find = 'cases.some(({ skipped }) => !skipped)'
 replace = 'cases.some(({ skipped, name, classname }) => !skipped && name !== classname)'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }
+
+[[mutant]]
+id = "catchwire-command reports a failing test named like its file as a failure, not a load error"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'only.seconds === 0'
+replace = 'only.seconds >= 0'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports a test named like its file as a test" }

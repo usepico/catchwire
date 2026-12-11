@@ -362,15 +362,15 @@ request it runs
 ```
 
 The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
-find it; a repo that starts vitest another way names its launcher, such as `-- bun --bun run vitest
-run`. The preset reads the status from the JUnit report, never from vitest's exit code.
+find it; a repo that starts vitest another way names its launcher, such as
+`-- bun --bun run vitest run`. The preset reads the status from the JUnit report, never from vitest's exit code.
 `AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError` are a `timeout`, and
 any other error is `thrown`. A hook that fails, such as a `beforeAll` that times out, fails the
 tests it runs for: vitest reports it as a failed testcase named after its suite, beside the tests it
-skipped. When the test file fails to load, vitest reports one failed testcase named after the file
-and nothing else. Then, or when vitest exits non-zero without a failed test, the preset writes
-vitest's error to stderr and exits, so the run is broken; pico's tool counts both as errors too.
-vitest runs in the harness's process group, so the core's group kill reaches its workers.
+skipped. When the test file fails to load, vitest reports one failed testcase named after the file,
+timed 0, and nothing else. Then, or when vitest exits non-zero without a failed test, the preset
+writes vitest's error to stderr and exits, so the run is broken; pico's tool counts both as errors
+too. vitest runs in the harness's process group, so the core's group kill reaches its workers.
 
 ## Verdicts
 
