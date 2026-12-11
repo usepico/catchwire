@@ -56,3 +56,10 @@ find = '''
 replace = '''
           stdin:'''
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "Ctrl-C while a harness starts stops that harness"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'Effect.onError(() => Scope.close(scope, Exit.void)),'
+replace = 'Effect.onError(() => Effect.void),'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT while a harness has not shaken hands yet, stops that harness too" }

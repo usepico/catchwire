@@ -23,7 +23,8 @@ if (flags.includes("--exit-at-start")) {
   process.stderr.write("cannot start: no runtime\\n");
   process.exit(3);
 }
-if (flags.includes("--silent")) setInterval(() => {}, 1 << 30);
+// A silent harness exits on its own, so a run that fails to stop it leaves no process for long.
+if (flags.includes("--silent")) setTimeout(() => process.exit(0), 20000);
 else if (flags.includes("--garbled-handshake")) console.log("hello");
 else console.log(JSON.stringify({ catchwire: flags.includes("--version-2") ? 2 : 1 }));
 const handle = (line) => {
