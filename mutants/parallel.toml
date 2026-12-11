@@ -35,7 +35,7 @@ id = "--jobs takes a positive integer"
 file = "packages/catchwire/src/run-command.ts"
 find = "(jobs) => jobs >= 1,"
 replace = "(jobs) => jobs >= 0,"
-catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer" }
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer, with nothing on stdout" }
 
 [[mutant]]
 id = "Ctrl-C stops the harnesses of every worker"
@@ -141,3 +141,35 @@ file = "packages/catchwire/src/verdict.ts"
 find = "return verdict.why;"
 replace = 'return "";'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "the workers run the baselines at once"
+file = "packages/catchwire/src/run-workers.ts"
+find = "const ran = yield* onWorkers(workers, firstOfEach(selected),"
+replace = "const ran = yield* onWorkers(workers.slice(0, 1), firstOfEach(selected),"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "runs the baselines and the mutants on every worker at once" }
+
+[[mutant]]
+id = "a usage error leaves stdout empty"
+file = "packages/catchwire/src/catchwire.ts"
+find = "      usageOnStderr,\n"
+replace = "      Layer.empty,\n"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer, with nothing on stdout" }
+
+[[mutant]]
+id = "two workers never share a copy"
+file = "packages/catchwire/src/repo-copy.ts"
+find = "      ...taken.map((other) => {"
+replace = "      ...taken.slice(taken.length).map((other) => {"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "stops before any test when a [copy] open command gives two workers the same copy" }
+
+[[mutant]]
+id = "a run closes the copies of a dead run before it opens its own"
+file = "packages/catchwire/src/run-command.ts"
+find = "    yield* closeStaleCopies(directory).pipe(\n      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),\n    );\n    yield* withRepoCopies("
+replace = "    yield* withRepoCopies("
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "closes every copy of a killed --jobs 4 run before the next run opens its own" }
+
+[[mutant.also]]
+find = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n"
+replace = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n    yield* closeStaleCopies(directory).pipe(\n      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),\n    );\n"

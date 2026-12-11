@@ -239,6 +239,11 @@ Problems found:
   that does not exist;
 - a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
 
+A usage error in any command, such as an unknown flag or a flag value that fails its check, prints
+the command's help and the error on stderr, leaves stdout empty, and exits 2, `--json` or not, as
+git and cargo print theirs on stderr. `--help` prints the help on stdout. `usageOnStderr` in
+[`catchwire.ts`](../packages/catchwire/src/catchwire.ts) sends it there.
+
 ## `catchwire run`
 
 `run` runs the mutants of every catalog, or of the catalogs under the paths it is given, in a copy
@@ -336,8 +341,10 @@ use`, worded like ssh's `bad ownership or modes for directory`.
 - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
   path, then runs `close` in the repo root to remove it. Ctrl-C stops a running `open`, and the run
   then closes whatever it opened. A path that is empty, is not a directory,
-  or overlaps the working tree stops the run with exit code 2 before any test runs. A path
-  overlaps when, after symlinks resolve, it is the working tree, lies inside it, or contains it.
+  or overlaps the working tree or another worker's copy stops the run with exit code 2 before any
+  test runs. A path overlaps when, after symlinks resolve, it is that directory, lies inside it, or
+  contains it: `the [copy] open command <open> printed "<path>", which is the copy of worker 1`.
+  An `open` that ignores `{name}` and prints the same path each time can serve one worker only.
   `{name}` in either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder
   as it is, uncommitted and untracked files and `node_modules` included, and it forks an ovnfs
   checkout in place of copying it.
@@ -814,10 +821,10 @@ harnesses at once, then closes every copy at once.
 
 `catchwire run --json` and `catchwire changed <base> --json` print JSON Lines on stdout instead of
 text: one object per line, and nothing else on stdout. The exit codes are those of the text
-output. Messages that print on stderr in text mode, such as a stale copy that would not close or
-an error that exits 2, still print on stderr, so a run that exits 2 or 130 may end without a
-summary. Every object carries `"catchwire": 1`, the format's version, and a `kind`, the way `go
-test -json` carries `Action` and cargo's JSON messages carry `reason`. The schema is `JsonLine` in
+output. Messages that print on stderr in text mode, such as a stale copy that would not close, a
+usage error or another error that exits 2, still print on stderr, so a run that exits 2 or 130 may
+end without a summary. Every object carries `"catchwire": 1`, the format's version, and a `kind`,
+the way `go test -json` carries `Action` and cargo's JSON messages carry `reason`. The schema is `JsonLine` in
 [`json-report.ts`](../packages/catchwire/src/json-report.ts). A run of four mutants, with each
 object wrapped onto two or three lines here:
 

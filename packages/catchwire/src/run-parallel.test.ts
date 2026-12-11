@@ -131,18 +131,86 @@ close = ["rm", "-rf", "${copies}/{name}"]
       }),
     );
 
-    it.effect("exits 2 on a --jobs that is not a positive integer", () =>
-      Effect.gen(function* () {
-        for (const jobs of ["0", "-1", "1.5", "many"]) {
+    it.effect(
+      "runs the baselines and the mutants on every worker at once",
+      () =>
+        Effect.gen(function* () {
+          const meetings = yield* scratchDirectory;
           const result = yield* runWith(
-            fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
-            ["--jobs", jobs],
+            {
+              ...fakeRepo(
+                [
+                  fakeMutant("the value is one", { title: "meet 2: expect 1" }),
+                  fakeMutant("the other value is one", {
+                    title: "meet 2: expect 1",
+                    test: "checks/other.txt",
+                  }),
+                ],
+                fakeConfig([`--meet=${meetings}`]),
+              ),
+              "checks/other.txt": "1\n",
+            },
+            ["--jobs", "2"],
           );
-          expect(result.code).toBe(2);
-          expect(result.stderr).toContain(`Invalid value for flag --jobs: "${jobs}"`);
-          expect(result.stdout).not.toContain("tested in");
-        }
+          expect(result).toMatchObject({
+            code: 0,
+            stdout: lines(
+              'mutants/fake.toml:2: "the value is one": caught (assertion)',
+              'mutants/fake.toml:9: "the other value is one": caught (assertion)',
+              "2 mutants tested in Xs: 2 caught",
+            ),
+            stderr: "",
+          });
+        }),
+      15_000,
+    );
+
+    it.effect("exits 2 on a --jobs that is not a positive integer, with nothing on stdout", () =>
+      Effect.gen(function* () {
+        const root = yield* exampleRepo(
+          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+        );
+        for (const jobs of ["0", "-1", "1.5", "many"])
+          for (const command of [["run"], ["run", "--json"], ["changed", "HEAD", "--json"]]) {
+            const result = yield* catchwireIn({ cwd: root }, [...command, "--jobs", jobs]);
+            expect(result).toMatchObject({ code: 2, stdout: "" });
+            expect(result.stderr).toContain(`Invalid value for flag --jobs: "${jobs}"`);
+          }
       }),
+    );
+
+    it.effect(
+      "stops before any test when a [copy] open command gives two workers the same copy",
+      () =>
+        Effect.gen(function* () {
+          const fixed = `${yield* scratchDirectory}/fixed`;
+          const pids = yield* logFile("pids");
+          const open = `[ -d "$0" ] || cp -R . "$0"; echo "$0"`;
+          const result = yield* runWith(
+            fakeRepo(
+              [
+                fakeMutant("the value is one", { title: "expect 1" }),
+                fakeMutant("the value is one, again", { title: "expect 1", replace: "3" }),
+              ],
+              fakeConfig(
+                [`--pid-file=${pids}`],
+                `
+[copy]
+open = ["sh", "-c", '${open}', "${fixed}"]
+close = ["rm", "-rf", "${fixed}"]
+`,
+              ),
+            ),
+            ["--jobs", "2"],
+          );
+          expect(result).toMatchObject({
+            code: 2,
+            stdout: "",
+            stderr: `catchwire: the [copy] open command sh -c ${open} ${fixed} printed "${fixed}", which is the copy of worker 1\n`,
+          });
+          expect(yield* logLines(pids)).toStrictEqual([]);
+          expect(yield* leftovers(result.tmp)).toStrictEqual([]);
+        }),
     );
 
     it.effect("stops before any mutant when a catcher fails on the unmutated source", () =>
@@ -242,14 +310,15 @@ close = ["rm", "-rf", "${copies}/{name}"]
         }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
-    live("closes every copy of a killed --jobs 4 run on the next run", () =>
+    live("closes every copy of a killed --jobs 4 run before the next run opens its own", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const copies = yield* scratchDirectory;
+        const log = yield* logFile("copies");
         const custom = `
 [copy]
-open = ["sh", "-c", "cp -R . \\"$0/{name}\\" && echo \\"$0/{name}\\"", "${copies}"]
-close = ["rm", "-rf", "${copies}/{name}"]
+open = ["sh", "-c", "echo open {name} >> \\"$1\\"; cp -R . \\"$0/{name}\\" && echo \\"$0/{name}\\"", "${copies}", "${log}"]
+close = ["sh", "-c", "echo close {name} >> \\"$1\\"; rm -rf \\"$0/{name}\\"", "${copies}", "${log}"]
 `;
         for (const copy of ["", custom]) {
           const pids = yield* logFile("pids");
@@ -285,7 +354,17 @@ close = ["rm", "-rf", "${copies}/{name}"]
           ]);
           expect(next).toMatchObject({ code: 0, stderr: "" });
           expect(yield* leftovers(tmp)).toStrictEqual([]);
-          if (copy !== "") expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
+          if (copy === "") continue;
+          expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
+          const steps = yield* logLines(log);
+          const killed = steps.slice(0, 4);
+          const opened = steps[8] ?? "";
+          expect(killed.every((step) => step.startsWith("open "))).toBe(true);
+          expect(steps.slice(4, 8).toSorted()).toStrictEqual(
+            killed.map((step) => step.replace("open", "close")).toSorted(),
+          );
+          expect(opened.startsWith("open ") && !killed.includes(opened)).toBe(true);
+          expect(steps.slice(9)).toStrictEqual([opened.replace("open", "close")]);
         }
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );

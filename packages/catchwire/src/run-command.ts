@@ -72,7 +72,7 @@ const runInCopy = (
       { length: Math.max(1, Math.min(options.jobs, selected.length)) - 1 },
       (_, index) => index + 2,
     );
-    yield* withRepoCopies(config, directory, others, (copies) =>
+    yield* withRepoCopies(config, directory, { beside: [copy], indexes: others }, (copies) =>
       runOnWorkers([copy, ...copies], specs, selected, checked.files, options.reporter),
     );
   });
@@ -90,7 +90,7 @@ export const runMutants = (config: RepoConfig, lineOf: LineOf, options: RunOptio
     yield* closeStaleCopies(directory).pipe(
       Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
     );
-    yield* withRepoCopies(config, directory, [1], ([copy]) =>
+    yield* withRepoCopies(config, directory, { indexes: [1] }, ([copy]) =>
       runInCopy(copy, config, lineOf, directory, options),
     );
   });

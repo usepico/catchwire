@@ -50,8 +50,8 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a
 [[mutant]]
 id = "a [copy] open command that prints a path inside the working tree stops the run"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if (within(copy, root))'
-replace = 'if (copy === root)'
+find = 'if (within(copy, other))'
+replace = 'if (copy === other)'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path, or a path that overlaps the working tree" }
 
 [[mutant]]
@@ -85,7 +85,7 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes a 
 [[mutant]]
 id = "a [copy] open command that prints a path containing the working tree stops the run"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if (within(root, copy)) return "contains the working tree";'
+find = 'if (within(other, copy)) return `contains ${name}`;'
 replace = ''
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path, or a path that overlaps the working tree" }
 
