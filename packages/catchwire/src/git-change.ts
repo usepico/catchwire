@@ -1,17 +1,21 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
-import { type Catalog, parseCatalog } from "./catalog.ts";
-import { commandOutput } from "./command-output.ts";
+import { type Catalog, parseCatalog, unreadableCatalog } from "./catalog.ts";
+import { commandBytes, type CommandOutput, commandOutput } from "./command-output.ts";
+import { utf8Text } from "./utf8-text.ts";
 
 export class GitFailed extends Schema.TaggedError<GitFailed, { readonly brand: unique symbol }>()(
   "GitFailed",
   { message: Schema.String },
 ) {}
 
-const git = (args: ReadonlyArray<string>) =>
+const gitWith = <Stdout, E, R>(
+  output: (argv: ReadonlyArray<string>) => Effect.Effect<CommandOutput<Stdout>, E, R>,
+  args: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
-    const { code, stdout, stderr } = yield* commandOutput([
+    const { code, stdout, stderr } = yield* output([
       "git",
       "--no-optional-locks",
       "--literal-pathspecs",
@@ -21,6 +25,8 @@ const git = (args: ReadonlyArray<string>) =>
       return yield* new GitFailed({ message: `git ${args.join(" ")} failed: ${stderr.trim()}` });
     return stdout;
   });
+
+const git = (args: ReadonlyArray<string>) => gitWith(commandOutput, args);
 
 export interface Touched {
   readonly from: string | undefined;
@@ -41,11 +47,24 @@ const touched = (nameStatus: string): ReadonlyArray<Touched> => {
   return files;
 };
 
-export const changeSince = (base: string) =>
+export const changeSince = (base: string, head?: string) =>
   Effect.gen(function* () {
-    const since = (yield* git(["merge-base", base, "HEAD"])).trim();
-    const tracked = touched(yield* git(["diff", "-z", "--name-status", "-M", since]));
-    const untracked = nul(yield* git(["ls-files", "-z", "--others", "--exclude-standard"]));
+    const since = (yield* git(["merge-base", base, head ?? "HEAD"])).trim();
+    const tracked = touched(
+      yield* git([
+        "diff",
+        "-z",
+        "--name-status",
+        "-M",
+        since,
+        ...(head === undefined ? [] : [head]),
+        "--",
+      ]),
+    );
+    const untracked =
+      head === undefined
+        ? nul(yield* git(["ls-files", "-z", "--others", "--exclude-standard"]))
+        : [];
     return {
       since,
       files: [...tracked, ...untracked.map((to) => ({ from: undefined, to }))],
@@ -82,15 +101,26 @@ export const addedLines = (since: string, { from, to }: Touched) =>
     return { text, added: addedLineNumbers(patch) };
   });
 
-export const catalogsAt = (since: string, paths: ReadonlyArray<string>) =>
+export const commitOf = (rev: string) =>
+  Effect.map(git(["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]), (out) =>
+    out.trim(),
+  );
+
+export const fileAt = (rev: string, path: string) =>
+  gitWith(commandBytes, ["cat-file", "blob", `${rev}:${path}`]);
+
+const catalogAt = (rev: string, path: string) =>
+  Effect.map(fileAt(rev, path), (bytes) => {
+    const text = utf8Text(bytes);
+    return text === undefined
+      ? unreadableCatalog(path, "is not UTF-8 text")
+      : parseCatalog(path, text);
+  });
+
+export const catalogsAt = (rev: string, isCatalog: (path: string) => boolean) =>
   Effect.gen(function* () {
-    const atBase = new Set(nul(yield* git(["ls-tree", "-r", "-z", "--name-only", since])));
     const catalogs = new Map<string, Catalog>();
-    for (const path of paths)
-      if (atBase.has(path))
-        catalogs.set(
-          path,
-          parseCatalog(path, yield* git(["cat-file", "blob", `${since}:${path}`])),
-        );
+    for (const path of nul(yield* git(["ls-tree", "-r", "-z", "--name-only", rev])))
+      if (isCatalog(path)) catalogs.set(path, yield* catalogAt(rev, path));
     return catalogs;
   });

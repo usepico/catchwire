@@ -25,28 +25,36 @@ const testProblems = (catcher: Catcher, files: Files): ReadonlyArray<Finding> =>
   return "lines" in catcher ? pinProblems(catcher, state, files) : [];
 };
 
+export const duplicateIds = (shown = (path: string): string => path) => {
+  const firstSeen = new Map<string, { readonly catalog: Catalog; readonly index: number }>();
+  return (catalog: Catalog, index: number, id: string): ReadonlyArray<Finding> => {
+    const seen = firstSeen.get(id);
+    if (seen === undefined) {
+      firstSeen.set(id, { catalog, index });
+      return [];
+    }
+    return [
+      {
+        key: ["id"],
+        message: `duplicate id: another mutant at ${place(shown(seen.catalog.path), mutantLine(seen.catalog, seen.index, ["id"]))} has it`,
+      },
+    ];
+  };
+};
+
 export const catalogProblems = (
   catalogs: ReadonlyArray<Catalog>,
   harnesses: Harnesses,
   files: Files,
 ): ReadonlyArray<Problem> => {
-  const firstSeen = new Map<string, { readonly catalog: Catalog; readonly index: number }>();
+  const duplicates = duplicateIds();
   return catalogs.flatMap((catalog) => [
     ...catalog.problems,
     ...catalog.entries.flatMap((entry, index) => {
       if (Result.isFailure(entry)) return entry.failure;
       const mutant = entry.success;
-      const seen = firstSeen.get(mutant.id);
-      if (seen === undefined) firstSeen.set(mutant.id, { catalog, index });
       const findings: ReadonlyArray<Finding> = [
-        ...(seen === undefined
-          ? []
-          : [
-              {
-                key: ["id"],
-                message: `duplicate id: another mutant at ${place(seen.catalog.path, mutantLine(seen.catalog, seen.index, ["id"]))} has it`,
-              },
-            ]),
+        ...duplicates(catalog, index, mutant.id),
         ...editProblems(mutant.edits, files),
         ...testProblems(mutant.catcher, files),
         ...harnessProblems(mutant.catcher, harnesses),

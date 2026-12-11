@@ -19,7 +19,7 @@ protocol package, and never on each other.
 
 | Package                    | npm name                                              | State                                                                                                                          |
 | -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check`, `run` and `changed` exist                                                                           |
+| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check`, `run`, `changed` and `diff` exist                                                                   |
 | `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]                                                     |
 | `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report or its type errors; presets: `vitest`, `nextest`, `tsc` |
 | `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency                                                    |
@@ -147,8 +147,8 @@ times as `Date` objects instead of the text written; and its `getStaticTOMLValue
 a table named `__proto__` into `Object.prototype`. If `toml-eslint-parser` rejects a file that
 `effect/encoding/Toml` accepts, the file's problems print without a line number.
 
-Catalogs are data rather than code, so `catchwire changed` reads a catalog at the base with
-`git cat-file blob <base>:<path>` without running it, and repos in any language can write them.
+Catalogs are data rather than code, so `catchwire changed` and `catchwire diff` read a catalog at
+the base with `git cat-file blob <base>:<path>` without running it, and repos in any language can write them.
 
 catchwire has no "area" concept. `run` selects mutants by the path of their catalog, and
 `--shard i/n` splits a run across machines; see [`catchwire run`](#catchwire-run).
@@ -421,6 +421,128 @@ When no source file gained code and no mutant was added or changed, `changed` pr
 gained code since <base> and no mutant was added or changed, so there is nothing to check` and
 exits 0.
 
+## `catchwire diff`
+
+`diff <base> [<head>]` lists how the mutant catalogs changed between two trees, so a reviewer reads
+a change as the named behaviors it added, removed, renamed and changed. It never runs a harness,
+never checks that a find matches the source, and never checks that each catalog glob matches a
+file, so a head that deletes the last catalog of a glob lists its mutants as removed. The command is in
+[`diff-command.ts`](../packages/catchwire/src/diff-command.ts), the rules are pure functions in
+[`diff-rules.ts`](../packages/catchwire/src/diff-rules.ts), the text and JSON output is in
+[`diff-report.ts`](../packages/catchwire/src/diff-report.ts), and the git reads are the ones
+`changed` uses, in [`git-change.ts`](../packages/catchwire/src/git-change.ts).
+
+```text
+$ catchwire diff main feature
+mutants/math.toml:23: "div divides": added
+mutants/math.toml:9: "add rejects strings": removed
+mutants/math.toml:9: "sub returns the difference": renamed from "sub subtracts"
+mutants/math.toml:16: "mul multiplies": changed (edits)
+1 mutant added, 1 removed, 1 renamed, 1 changed, 1 unchanged in feature since main
+```
+
+- The base is the merge base of `<base>` and the head, as in `changed`. Without `<head>`, the head
+  is the working tree: uncommitted changes and untracked files count, and the summary reads `since
+  <base>` and ends with `; the working tree has uncommitted changes, and the comparison included
+  them` when `git status` shows any. With `<head>`, catchwire reads that commit's tree with git and
+  never reads the working tree.
+- The catalog globs come from the head's `catchwire.toml`, the working tree's or the head commit's,
+  and apply to both trees, as `changed` applies the working tree's globs to the base.
+- Catalogs pair by path, and each catalog pairs with at most one on the other side. A catalog that
+  git's rename detection (`git diff -M`) reports as moved pairs with its old path, so moving a
+  catalog changes no mutant, and a new catalog at the old path pairs with none. A moved catalog
+  whose old path the globs do not match pairs with none either. Every mutant of a catalog that
+  exists only at the head is added, and every mutant of one that exists only at the base is
+  removed. A mutant that moves to another catalog is removed from one and added to the other.
+- Within a pair of catalogs, mutants match by `id`, and two mutants are equal when their decoded
+  values are, as in `changed`:
+
+| Base                         | Head                                                                         | Entry                                      |
+| ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------ |
+| no mutant with the id        | the id                                                                       | added                                      |
+| the id                       | no mutant with the id                                                        | removed                                    |
+| a mutant whose id is removed | a mutant whose id is added, equal apart from `id`: edits, `also` and catcher | renamed                                    |
+| the id                       | the id, with edits or a catcher that differ                                  | changed, naming `edits`, `catcher` or both |
+| the id                       | the id, equal                                                                | unchanged, counted only in the summary     |
+
+When several removed mutants of one pair equal several added ones apart from `id`, they pair in
+catalog order. A mutant whose id changes along with its edits or its catcher is removed and added.
+
+A catcher is its `test`, `title`, `lines` and `harness` together: a diagnostic catcher whose pinned
+lines change, or a test catcher that drops its `title` and becomes a diagnostic one, is changed in
+its catcher.
+
+Each entry is one line in the form `check` uses for problems: added, renamed and changed lines name
+the head's catalog and the line of the mutant's `id` there, and a removed line names the base's.
+The lines come in the order added, removed, renamed, changed, then the summary. Added, renamed and
+changed lines follow the head's catalogs and the order of the mutants in each; removed lines follow
+the base's. The words follow git: `git status` says new file, deleted, renamed and modified, `git
+diff` writes `rename from` in its header, and `git diff --shortstat` sums up in one line of counts.
+
+`--json` prints one JSON document on one line instead, the interface a tool that lists a pull
+request's changes reads. The schema is `DiffDocument` in
+[`diff-report.ts`](../packages/catchwire/src/diff-report.ts); here it is spread over lines:
+
+```json
+{
+  "base": "0d3f6c2e9a1b4f7c8d5e2a6b9c0f1e3d4a5b6c7d",
+  "head": "8e1a2b3c4d5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b",
+  "added": [
+    { "catalog": "mutants/math.toml", "line": 23, "id": "div divides", "file": "src/math.ts" }
+  ],
+  "removed": [
+    {
+      "catalog": "mutants/math.toml",
+      "line": 9,
+      "id": "add rejects strings",
+      "file": "src/math.ts"
+    }
+  ],
+  "renamed": [
+    {
+      "catalog": "mutants/math.toml",
+      "line": 9,
+      "from": "sub subtracts",
+      "to": "sub returns the difference",
+      "file": "src/math.ts"
+    }
+  ],
+  "changed": [
+    {
+      "catalog": "mutants/math.toml",
+      "line": 16,
+      "id": "mul multiplies",
+      "file": "src/math.ts",
+      "parts": ["edits"]
+    }
+  ],
+  "unchanged": 1
+}
+```
+
+`base` is the merge base's commit, and `head` is the head's commit or `"working tree"`. `catalog`
+and `line` are those the text line prints; `line` is left out when catchwire cannot find the line,
+as for a problem. `file` is the mutant's `file`, the file of its first edit. The keys are single
+lowercase words, like the `outcome`, `reason` and `ms` of `run --json`, and the four lists are git's
+A, D, R and M.
+
+A catalog on either side that does not decode, because it is not UTF-8 text, not valid TOML or has
+an unknown or missing key, prints as `check` prints it, with `check`'s summary line, and `diff`
+exits 1. So do two mutants with one id on one side, since the id would match either of them. A catalog
+read with git is named `<commit>:<path>`, the form `git grep` prints for a file in a commit: the base
+by the merge base's commit, the head by `<head>` as given. With `--json` these lines go to stderr,
+so stdout holds a JSON document or nothing.
+
+`diff`, like `changed`, reads a catalog in a commit as the blob at its path and does not follow a
+symbolic link there, so a catalog that is a link in a commit reads as its target path and does not
+decode.
+
+| Exit code | Meaning                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
+| 0         | `diff` printed the diff, an empty one included                                                                       |
+| 1         | a catalog on either side does not decode, or two mutants on one side have one id                                     |
+| 2         | a `catchwire.toml` problem as in `check`, a usage error, or a git command that fails, such as a base git cannot find |
+
 ## Harness protocol
 
 A harness is an executable that runs catchers for one test framework. The core spawns it in the
@@ -659,7 +781,7 @@ shipyard config.
 | 4   | compile-diagnostic catchers                                                                                                                                           |
 | 5   | one source copy per worker in parallel, and `--json` results                                                                                                          |
 | 6   | the persistent vitest harness                                                                                                                                         |
-| 7   | `catchwire diff <base> <head>`: added, removed, and renamed mutant ids                                                                                                |
+| 7   | `catchwire diff <base> [<head>]`: added, removed, renamed and changed mutants, as text or JSON                                                                        |
 
 ## Toolchain
 

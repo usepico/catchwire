@@ -4,7 +4,7 @@ import { type Catalog, mutantsOf } from "./catalog.ts";
 import type { RepoConfig } from "./repo-config.ts";
 import { type Planned, plannedMutants } from "./selection.ts";
 
-const matcher = (patterns: ReadonlyArray<string>): ((path: string) => boolean) => {
+export const matcher = (patterns: ReadonlyArray<string>): ((path: string) => boolean) => {
   const globs = patterns.map((pattern) => Glob.make(pattern));
   return (path) => globs.some((glob) => Glob.match(glob, path));
 };

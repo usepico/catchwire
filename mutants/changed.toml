@@ -1,8 +1,8 @@
 [[mutant]]
 id = "catchwire has a changed command"
 file = "packages/catchwire/src/catchwire.ts"
-find = "Command.withSubcommands([checkCommand, runCommand, changedCommand]),"
-replace = "Command.withSubcommands([checkCommand, runCommand]),"
+find = "Command.withSubcommands([checkCommand, runCommand, changedCommand, diffCommand]),"
+replace = "Command.withSubcommands([checkCommand, runCommand, diffCommand]),"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "lists a source file that gained code with no added or changed mutant" }
 
 [[mutant]]
@@ -92,7 +92,7 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "checks onl
 [[mutant]]
 id = "changed compares with the merge base of the base and HEAD"
 file = "packages/catchwire/src/git-change.ts"
-find = 'const since = (yield* git(["merge-base", base, "HEAD"])).trim();'
+find = 'const since = (yield* git(["merge-base", base, head ?? "HEAD"])).trim();'
 replace = "const since = base;"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares with the merge base, so later commits on the base do not count" }
 
@@ -133,9 +133,9 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothin
 
 [[mutant]]
 id = "a catalog at the base is read from git"
-file = "packages/catchwire/src/git-change.ts"
-find = "if (atBase.has(path))"
-replace = "if (atBase.size < 0)"
+file = "packages/catchwire/src/changed-command.ts"
+find = "(path) => headPaths.has(path)"
+replace = "() => false"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs only the added mutant, and exits 0 when it is caught" }
 
 [[mutant]]
