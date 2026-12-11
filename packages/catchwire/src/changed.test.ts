@@ -183,6 +183,7 @@ describe("catchwire changed", () => {
           "src/twice.ts":
             'import { add } from "./add.ts"\nexport const twice = (a: number) => add(a, a)\n',
           "src/required.ts": 'import add = require("./add.ts");\n',
+          "src/loaded.ts": 'import ("./add.ts");\n',
           "src/listed.ts": "const plus = 1;\nexport { plus };\n",
           "src/again.ts": 'export * from "./one.ts"\nexport const again = 1;\n',
         });
@@ -191,9 +192,10 @@ describe("catchwire changed", () => {
           stdout: lines(
             "src/again.ts: gained code, and no added or changed mutant names it as its file",
             "src/listed.ts: gained code, and no added or changed mutant names it as its file",
+            "src/loaded.ts: gained code, and no added or changed mutant names it as its file",
             "src/required.ts: gained code, and no added or changed mutant names it as its file",
             "src/twice.ts: gained code, and no added or changed mutant names it as its file",
-            "4 source files gained code since main, 4 with no added or changed mutant; 0 mutants added or changed",
+            "5 source files gained code since main, 5 with no added or changed mutant; 0 mutants added or changed",
           ),
           stderr: "",
         });

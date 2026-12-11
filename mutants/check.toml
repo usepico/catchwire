@@ -66,6 +66,13 @@ replace = "Effect.map(() => true),"
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "checks only the files a catalog glob matches, not directories" }
 
 [[mutant]]
+id = "a catalog glob match that cannot be read stays, so check names it"
+file = "packages/catchwire/src/repo-check.ts"
+find = "Effect.orElseSucceed(() => true),"
+replace = "Effect.orElseSucceed(() => false),"
+catcher = { test = "packages/catchwire/src/check.test.ts", title = "names a catalog that is a dangling symlink and checks the others" }
+
+[[mutant]]
 id = "check exits 1 when it finds a problem"
 file = "packages/catchwire/src/repo-check.ts"
 find = "if (problems.length > 0) return yield* new ProblemsFound();"

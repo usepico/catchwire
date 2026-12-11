@@ -179,8 +179,15 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "quiets a l
 [[mutant]]
 id = "catchwire's import pattern ends at the module name, so code after an import without a semicolon counts"
 file = "catchwire.toml"
-find = '''[^;'"=]*?['"][^'"\n]*['"]'''
+find = '''[^;'"=(]*?['"][^'"\n]*['"]'''
 replace = '''[^;]*;'''
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
+
+[[mutant]]
+id = "catchwire's import pattern stops at a parenthesis, so a dynamic import counts as code"
+file = "catchwire.toml"
+find = """[^;'"=(]"""
+replace = """[^;'"=]"""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
 
 [[mutant]]

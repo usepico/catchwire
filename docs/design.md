@@ -77,7 +77,7 @@ source = ["src/**/*.ts"] # the source files
 exclude = ["src/generated/**"] # optional: files the source globs match that are not source
 ignore = [
   '^\s*//',
-  '''^\s*import[\s{][^;'"=]*?['"][^'"\n]*['"]''',
+  '''^\s*import[\s{][^;'"=(]*?['"][^'"\n]*['"]''',
 ] # optional: lines a match of one of these touches are not code
 ```
 
@@ -373,9 +373,9 @@ $ echo $?
 - A source file gained code when one of its added lines is not blank and no match of an `ignore`
   pattern touches it; a match of no characters touches the line it is on. catchwire matches each
   pattern against the file's whole text, so `^` is the start of any line and a match can span
-  lines: `^\s*//` quiets a comment line, and `^\s*import[\s{][^;'"=]*?['"][^'"\n]*['"]` every line
-  of an import, up to the line of its module name, so code after an import without a semicolon
-  still counts. A match that touches part of a line quiets the whole line. catchwire knows no
+  lines: `^\s*//` quiets a comment line, and `^\s*import[\s{][^;'"=(]*?['"][^'"\n]*['"]` every line
+  of a static import, up to the line of its module name, so code after an import without a
+  semicolon and a dynamic `import ("./a.ts")` still count. A match that touches part of a line quiets the whole line. catchwire knows no
   language, so a repo
   quiets its own comments and imports this way; pico's tool parses TypeScript for it instead.
   Patterns matched one line at a time missed multi-line export lists in 4 of 12 pico merges, which
