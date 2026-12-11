@@ -235,3 +235,10 @@ file = "packages/catchwire/src/check.ts"
 find = "place(shown(seen.catalog.path), mutantLine"
 replace = "place(seen.catalog.path, mutantLine"
 catcher = { test = "packages/catchwire/src/diff.test.ts", title = "prints two mutants with one id as check does, and exits 1" }
+
+[[mutant]]
+id = "diff compares a diagnostic catcher's pinned lines"
+file = "packages/catchwire/src/mutant.ts"
+find = "lines: lines ?? []"
+replace = "lines: []"
+catcher = { test = "packages/catchwire/src/diff.test.ts", title = "compares a diagnostic catcher's test and pinned lines as its catcher" }

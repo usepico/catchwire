@@ -176,6 +176,46 @@ describe("catchwire diff", () => {
       }),
     );
 
+    it.effect("compares a diagnostic catcher's test and pinned lines as its catcher", () =>
+      Effect.gen(function* () {
+        const typecheck = (id: string, catcher: string) => `[[mutant]]
+id = ${JSON.stringify(id)}
+file = "src/math.ts"
+find = "a + b"
+replace = "a - b"
+catcher = { test = "src/math.ts", harness = "typecheck"${catcher} }
+`;
+        const root = yield* branchedRepo({
+          "catchwire.toml": config,
+          "mutants/math.toml": catalog(
+            typecheck("add keeps its type", `, lines = ["  return a + b;"]`),
+            typecheck("add pins its return", `, lines = ["  return a + b;"]`),
+            sum,
+          ),
+        });
+        yield* commitTree(root, {
+          "mutants/math.toml": catalog(
+            typecheck("add keeps its return type", `, lines = ["  return a + b;"]`),
+            typecheck("add pins its return", `, lines = ["  return b + a;"]`),
+            mutant("add returns the sum", { find: "a + b", replace: "a - b" }).replace(
+              `title = "add returns the sum"`,
+              `harness = "typecheck"`,
+            ),
+          ),
+        });
+        expect(yield* catchwire(root, "diff", "main", "feature")).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            'mutants/math.toml:2: "add keeps its return type": renamed from "add keeps its type"',
+            'mutants/math.toml:9: "add pins its return": changed (catcher)',
+            'mutants/math.toml:16: "add returns the sum": changed (catcher)',
+            "0 mutants added, 0 removed, 1 renamed, 2 changed, 0 unchanged in feature since main",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("counts a catalog moved with git mv as no change", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);

@@ -468,6 +468,10 @@ mutants/math.toml:16: "mul multiplies": changed (edits)
 When several removed mutants of one pair equal several added ones apart from `id`, they pair in
 catalog order. A mutant whose id changes along with its edits or its catcher is removed and added.
 
+A catcher is its `test`, `title`, `lines` and `harness` together: a diagnostic catcher whose pinned
+lines change, or a test catcher that drops its `title` and becomes a diagnostic one, is changed in
+its catcher.
+
 Each entry is one line in the form `check` uses for problems: added, renamed and changed lines name
 the head's catalog and the line of the mutant's `id` there, and a removed line names the base's.
 The lines come in the order added, removed, renamed, changed, then the summary. Added, renamed and
