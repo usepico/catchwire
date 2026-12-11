@@ -437,8 +437,9 @@ $ catchwire diff main feature
 mutants/math.toml:23: "div divides": added
 mutants/math.toml:9: "add rejects strings": removed
 mutants/math.toml:9: "sub returns the difference": renamed from "sub subtracts"
+mutants/math.toml:30: "mod returns the remainder": renamed from "mod mods", changed (catcher)
 mutants/math.toml:16: "mul multiplies": changed (edits)
-1 mutant added, 1 removed, 1 renamed, 1 changed, 1 unchanged in feature since main
+1 mutant added, 1 removed, 2 renamed, 1 changed, 1 unchanged in feature since main
 ```
 
 - The base is the merge base of `<base>` and the head, as in `changed`. Without `<head>`, the head
@@ -457,16 +458,17 @@ mutants/math.toml:16: "mul multiplies": changed (edits)
 - Within a pair of catalogs, mutants match by `id`, and two mutants are equal when their decoded
   values are, as in `changed`:
 
-| Base                         | Head                                                                         | Entry                                      |
-| ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------ |
-| no mutant with the id        | the id                                                                       | added                                      |
-| the id                       | no mutant with the id                                                        | removed                                    |
-| a mutant whose id is removed | a mutant whose id is added, equal apart from `id`: edits, `also` and catcher | renamed                                    |
-| the id                       | the id, with edits or a catcher that differ                                  | changed, naming `edits`, `catcher` or both |
-| the id                       | the id, equal                                                                | unchanged, counted only in the summary     |
+| Base                         | Head                                                    | Entry                                      |
+| ---------------------------- | ------------------------------------------------------- | ------------------------------------------ |
+| no mutant with the id        | the id                                                  | added                                      |
+| the id                       | no mutant with the id                                   | removed                                    |
+| a mutant whose id is removed | a mutant whose id is added, with equal edits and `also` | renamed, naming `catcher` when it differs  |
+| the id                       | the id, with edits or a catcher that differ             | changed, naming `edits`, `catcher` or both |
+| the id                       | the id, equal                                           | unchanged, counted only in the summary     |
 
-When several removed mutants of one pair equal several added ones apart from `id`, they pair in
-catalog order. A mutant whose id changes along with its edits or its catcher is removed and added.
+A rename matches on edits alone because a catcher's title usually changes with the id it tests.
+When several removed mutants of one pair have the same edits as several added ones, they pair in
+catalog order. A mutant whose id changes along with its edits is removed and added.
 
 A catcher is its `test`, `title`, `lines` and `harness` together: a diagnostic catcher whose pinned
 lines change, or a test catcher that drops its `title` and becomes a diagnostic one, is changed in
@@ -505,6 +507,14 @@ request's changes reads. The schema is `DiffDocument` in
       "from": "sub subtracts",
       "to": "sub returns the difference",
       "file": "src/math.ts"
+    },
+    {
+      "catalog": "mutants/math.toml",
+      "line": 30,
+      "from": "mod mods",
+      "to": "mod returns the remainder",
+      "file": "src/math.ts",
+      "parts": ["catcher"]
     }
   ],
   "changed": [
@@ -522,9 +532,9 @@ request's changes reads. The schema is `DiffDocument` in
 
 `base` is the merge base's commit, and `head` is the head's commit or `"working tree"`. `catalog`
 and `line` are those the text line prints; `line` is left out when catchwire cannot find the line,
-as for a problem. `file` is the mutant's `file`, the file of its first edit. The keys are single
-lowercase words, like the `outcome`, `reason` and `ms` of `run --json`, and the four lists are git's
-A, D, R and M.
+as for a problem. `file` is the mutant's `file`, the file of its first edit. A renamed entry has
+`parts`, always `["catcher"]`, only when its catcher changed. The keys are single lowercase words,
+like the `outcome`, `reason` and `ms` of `run --json`, and the four lists are git's A, D, R and M.
 
 A catalog on either side that does not decode, because it is not UTF-8 text, not valid TOML or has
 an unknown or missing key, prints as `check` prints it, with `check`'s summary line, and `diff`
