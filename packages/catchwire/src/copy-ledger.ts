@@ -10,6 +10,7 @@ const Entry = Schema.Struct({
   name: Schema.String,
   close: Schema.Array(Schema.String),
   cwd: Schema.String,
+  path: Schema.optionalKey(Schema.String),
 });
 
 export type CopyEntry = typeof Entry.Type;
@@ -54,11 +55,25 @@ const closeFailure = (entry: CopyEntry) =>
     ),
   );
 
+const isGone = ({ path }: CopyEntry) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    return path !== undefined && !(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => true)));
+  });
+
+const closeEntry = (entry: CopyEntry) =>
+  Effect.gen(function* () {
+    if (yield* isGone(entry)) return undefined;
+    const failure = yield* closeFailure(entry);
+    return failure !== undefined && (yield* isGone(entry)) ? undefined : failure;
+  });
+
 export const closeCopy = (entry: CopyEntry) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const failure = yield* closeFailure(entry);
-    if (failure === undefined) yield* fs.remove(yield* entryFile(entry.name), { force: true });
+    const failure = yield* closeEntry(entry);
+    if (failure === undefined || entry.path === undefined)
+      yield* fs.remove(yield* entryFile(entry.name), { force: true });
     return failure;
   });
 
@@ -79,9 +94,10 @@ const closeStale = (directory: string, name: string, entryName: string) =>
     if (claimed._tag === "None") return;
     const entry = yield* fs.readFileString(claim).pipe(Effect.flatMap(decodeEntry), Effect.option);
     if (entry._tag === "None") return yield* fs.remove(claim, { force: true });
-    const failure = yield* closeFailure(entry.value);
-    if (failure === undefined) return yield* fs.remove(claim, { force: true });
-    yield* Console.error(`catchwire: ${failure}`);
+    const failure = yield* closeEntry(entry.value);
+    if (failure !== undefined) yield* Console.error(`catchwire: ${failure}`);
+    if (failure === undefined || entry.value.path === undefined)
+      return yield* fs.remove(claim, { force: true });
     yield* fs.rename(claim, path.join(directory, entryName));
   });
 

@@ -43,6 +43,17 @@ const copyBuiltIn = (root: string, to: string) =>
     return yield* new CopyFailed({ message: `could not copy the repo: ${failure}` });
   });
 
+const overlapOf = (path: Path.Path, root: string, copy: string) => {
+  const within = (inner: string, outer: string) => {
+    const relative = path.relative(outer, inner);
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  if (within(copy, root))
+    return copy === root ? "is the working tree, not a copy of it" : "is inside the working tree";
+  if (within(root, copy)) return "contains the working tree";
+  return undefined;
+};
+
 const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -61,9 +72,10 @@ const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
       return yield* new CopyFailed({
         message: `${command} printed ${quoted(printed)}, which is not a directory`,
       });
-    if ((yield* fs.realPath(copy)) === (yield* fs.realPath(root)))
+    const overlap = overlapOf(path, yield* fs.realPath(root), yield* fs.realPath(copy));
+    if (overlap !== undefined)
       return yield* new CopyFailed({
-        message: `${command} printed the path of the working tree, not of a copy`,
+        message: `${command} printed ${quoted(printed)}, which ${overlap}`,
       });
     return copy;
   });
@@ -74,17 +86,18 @@ const openCopy = (config: RepoConfig) =>
     const root = path.resolve(".");
     const name = `catchwire-${ownPid}-1`;
     const builtIn = path.join(yield* temporaryDirectory, name);
-    const entry: CopyEntry = {
-      name,
-      close: config.copy === undefined ? ["rm", "-rf", builtIn] : named(config.copy.close, name),
-      cwd: root,
-    };
-    yield* recordCopy(entry);
+    const opening: CopyEntry =
+      config.copy === undefined
+        ? { name, close: ["rm", "-rf", builtIn], cwd: root, path: builtIn }
+        : { name, close: named(config.copy.close, name), cwd: root };
+    yield* recordCopy(opening);
     const copy = yield* (
       config.copy === undefined
         ? copyBuiltIn(root, builtIn)
         : copyByCommand(root, named(config.copy.open, name))
-    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(entry))));
+    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(opening))));
+    const entry = { ...opening, path: copy };
+    if (opening.path === undefined) yield* recordCopy(entry);
     return { copy, entry };
   });
 

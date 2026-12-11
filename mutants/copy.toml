@@ -45,20 +45,20 @@ id = "a [copy] open command that prints no path stops the run"
 file = "packages/catchwire/src/repo-copy.ts"
 find = 'if (printed === "")'
 replace = 'if (printed === "-")'
-catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path or the working tree's own" }
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path, or a path that overlaps the working tree" }
 
 [[mutant]]
-id = "a [copy] open command that prints the working tree's path stops the run"
+id = "a [copy] open command that prints a path inside the working tree stops the run"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if ((yield* fs.realPath(copy)) === (yield* fs.realPath(root)))'
-replace = 'if (copy === "-")'
-catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path or the working tree's own" }
+find = 'if (within(copy, root))'
+replace = 'if (copy === root)'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path, or a path that overlaps the working tree" }
 
 [[mutant]]
 id = "a copy that does not close keeps its ledger entry"
 file = "packages/catchwire/src/copy-ledger.ts"
-find = 'if (failure === undefined) yield* fs.remove(yield* entryFile(entry.name), { force: true });'
-replace = 'yield* fs.remove(yield* entryFile(entry.name), { force: true });'
+find = 'if (failure === undefined || entry.path === undefined)'
+replace = 'if (failure !== "-")'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the ledger entry of a copy it could not close, and closes it on the next run" }
 
 [[mutant]]
@@ -81,3 +81,38 @@ file = "packages/catchwire/src/copy-ledger.ts"
 find = 'fs.rename(path.join(directory, name), claim)'
 replace = 'fs.copyFile(path.join(directory, name), claim)'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes a copy a killed run left behind once, when two runs start together" }
+
+[[mutant]]
+id = "a [copy] open command that prints a path containing the working tree stops the run"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'if (within(root, copy)) return "contains the working tree";'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path, or a path that overlaps the working tree" }
+
+[[mutant]]
+id = "a run records the path its [copy] open command printed"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'if (opening.path === undefined) yield* recordCopy(entry);'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "finishes the cleanup of a run killed while it closed a stale copy, without closing twice" }
+
+[[mutant]]
+id = "a run does not close a copy whose path is gone"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'if (yield* isGone(entry)) return undefined;'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "drops the entry of a killed run's copy once the copy is gone, or when it never got a path" }
+
+[[mutant]]
+id = "a close that fails after the copy is gone counts as closed"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'return failure !== undefined && (yield* isGone(entry)) ? undefined : failure;'
+replace = 'return failure;'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "drops the entry of a killed run's copy once the copy is gone, or when it never got a path" }
+
+[[mutant]]
+id = "a stale entry that never got a path is dropped when its close fails"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'if (failure === undefined || entry.value.path === undefined)'
+replace = 'if (failure === undefined)'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "drops the entry of a killed run's copy once the copy is gone, or when it never got a path" }

@@ -46,6 +46,24 @@ const shell = (cwd: string, ...argv: ReadonlyArray<string>) =>
     return stdout;
   }).pipe(Effect.scoped);
 
+const commitAll = (root: string) =>
+  Effect.gen(function* () {
+    yield* shell(root, "git", "init", "--quiet");
+    yield* shell(root, "git", "add", "--all");
+    yield* shell(
+      root,
+      "git",
+      "-c",
+      "user.name=a",
+      "-c",
+      "user.email=a@b",
+      "commit",
+      "--quiet",
+      "-m",
+      "start",
+    );
+  });
+
 const kill = (pids: ReadonlyArray<number>) => shell(".", "kill", "-9", ...pids.map(String));
 
 const waitForPids = (file: string, count: number) =>
@@ -103,43 +121,65 @@ describe("catchwire run: the working tree", () => {
       }),
     );
 
-    it.effect("refuses a [copy] open command that prints no path or the working tree's own", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        for (const open of ["true", "pwd"]) {
-          const seen = `${yield* scratchDirectory}/seen`;
-          const root = yield* exampleRepo(
-            fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
-          );
-          yield* fs.writeFileString(
-            `${root}/catchwire.toml`,
-            fakeConfig(
-              [`--watch=${root}/checks/value.txt`, `--seen=${seen}`],
-              `\n[copy]\nopen = ["${open}"]\nclose = ["true"]\n`,
-            ),
-          );
-          const tmp = yield* scratchDirectory;
-          const result = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
-          expect(result).toMatchObject({
-            code: 2,
-            stdout: "",
-            stderr:
-              open === "true"
-                ? "catchwire: the [copy] open command true printed no path\n"
-                : "catchwire: the [copy] open command pwd printed the path of the working tree, not of a copy\n",
-          });
-          expect(yield* jsonLines(seen)).toStrictEqual([]);
-          expect(yield* leftovers(tmp)).toStrictEqual([]);
-        }
-      }),
+    it.effect(
+      "refuses a [copy] open command that prints no path, or a path that overlaps the working tree",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const outside = yield* scratchDirectory;
+          const cases = [
+            { open: ["true"], refusal: "printed no path" },
+            { open: ["pwd"], refusal: "which is the working tree, not a copy of it" },
+            {
+              open: ["printf", "nest"],
+              refusal: 'printed "nest", which is inside the working tree',
+            },
+            { open: ["printf", `${outside}/link`], refusal: "which is inside the working tree" },
+            { open: ["printf", ".."], refusal: 'printed "..", which contains the working tree' },
+          ];
+          for (const { open, refusal } of cases) {
+            const seen = `${yield* scratchDirectory}/seen`;
+            const files = fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]);
+            const root = yield* exampleRepo({
+              ...files,
+              ...Object.fromEntries(
+                Object.entries(files).map(([file, text]) => [`nest/${file}`, text]),
+              ),
+              "catchwire.toml": fakeConfig(
+                [`--watch=${outside}/link/checks/value.txt`, `--seen=${seen}`],
+                `\n[copy]\nopen = [${open.map((arg) => `"${arg}"`).join(", ")}]\nclose = ["true"]\n`,
+              ),
+            });
+            yield* fs.remove(`${outside}/link`, { force: true });
+            yield* fs.symlink(`${root}/nest`, `${outside}/link`);
+            const tmp = yield* scratchDirectory;
+            const before = yield* snapshot(root);
+            const result = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+            expect(result).toMatchObject({ code: 2, stdout: "" });
+            expect(result.stderr).toMatch(
+              new RegExp(`^catchwire: the \\[copy\\] open command ${open[0]} .*${refusal}\n$`, "u"),
+            );
+            expect(yield* jsonLines(seen)).toStrictEqual([]);
+            expect(yield* snapshot(root)).toStrictEqual(before);
+            expect(yield* leftovers(tmp)).toStrictEqual([]);
+          }
+        }),
     );
 
     live("on SIGINT mid-mutant, stops the harness, removes the copy, and exits 130", () =>
       Effect.gen(function* () {
         const pids = `${yield* scratchDirectory}/pids`;
         const root = yield* exampleRepo(hangingRepo(pids));
+        yield* commitAll(root);
+        yield* shell(
+          root,
+          "sh",
+          "-c",
+          "echo '# edited' >> mutants/fake.toml; echo new > untracked.txt",
+        );
         const tmp = yield* scratchDirectory;
         const before = yield* snapshot(root);
+        const status = yield* shell(root, "git", "status", "--porcelain");
         const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
         const started = yield* waitForPids(pids, 2);
         expect(yield* leftovers(tmp)).toHaveLength(2);
@@ -148,6 +188,8 @@ describe("catchwire run: the working tree", () => {
         expect(yield* leftovers(tmp)).toStrictEqual([]);
         expect(yield* running(started)).toStrictEqual([]);
         expect(yield* snapshot(root)).toStrictEqual(before);
+        expect(yield* shell(root, "git", "status", "--porcelain")).toBe(status);
+        expect(status).toBe(" M mutants/fake.toml\n?? untracked.txt\n");
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
@@ -245,6 +287,45 @@ close = ["rm", "-rf", "${copies}/{name}"]
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
+    live(
+      "finishes the cleanup of a run killed while it closed a stale copy, without closing twice",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const copies = yield* scratchDirectory;
+          const pids = `${yield* scratchDirectory}/pids`;
+          const calls = `${yield* scratchDirectory}/calls`;
+          const copy = `
+[copy]
+open = ["sh", "-c", "cp -R . \\"$0/{name}\\" && echo \\"$0/{name}\\"", "${copies}"]
+close = ["sh", "-c", "echo \\"$1\\" >> \\"$0\\"; sleep 1; rm -r \\"$1\\"", "${calls}", "${copies}/{name}"]
+`;
+          const tmp = yield* scratchDirectory;
+          const launch = { cwd: yield* exampleRepo(hangingRepo(pids, copy)), env: { TMPDIR: tmp } };
+          const killed = yield* startCatchwire(launch, ["run"]);
+          const started = yield* waitForPids(pids, 2);
+          yield* killed.kill({ killSignal: "SIGKILL" });
+          yield* kill(yield* running(started));
+          const closing = yield* startCatchwire(launch, ["run"]);
+          yield* waitForPids(calls, 1);
+          yield* closing.kill({ killSignal: "SIGKILL" });
+          for (let tries = 0; tries < 100 && (yield* fs.readDirectory(copies)).length > 0; tries++)
+            yield* Effect.sleep(Duration.millis(50));
+          expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
+          yield* fs.writeFileString(
+            `${launch.cwd}/mutants/fake.toml`,
+            fakeMutant("the value is one", { title: "expect 1" }),
+          );
+          const next = yield* catchwireIn(launch, ["run"]);
+          expect(next).toMatchObject({ code: 0, stderr: "" });
+          const closed = (yield* fs.readFileString(calls)).trim().split("\n");
+          expect(closed.filter((copy) => copy.endsWith(`/catchwire-${killed.pid}-1`))).toHaveLength(
+            1,
+          );
+          expect(yield* leftovers(tmp)).toStrictEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
     it.effect(
       "keeps the ledger entry of a copy it could not close, and closes it on the next run",
       () =>
@@ -277,6 +358,52 @@ close = ["sh", "-c", "echo >> \\"$0\\"; if [ $(wc -l < \\"$0\\") -le 2 ]; then e
           expect(next).toMatchObject({ code: 0, stderr: "" });
           expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
           expect(yield* leftovers(tmp)).toStrictEqual([]);
+        }),
+    );
+
+    it.effect(
+      "drops the entry of a killed run's copy once the copy is gone, or when it never got a path",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const calls = `${yield* scratchDirectory}/calls`;
+          const root = yield* exampleRepo(
+            fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+          );
+          const tmp = yield* scratchDirectory;
+          const close = (name: string, remove = "") =>
+            `["sh", "-c", "echo ${name} >> ${calls}; ${remove} echo no such copy >&2; exit 1"]`;
+          yield* fs.makeDirectory(`${tmp}/catchwire-copies`);
+          yield* fs.writeFileString(
+            `${tmp}/catchwire-copies/catchwire-999999-1.json`,
+            `{"name": "catchwire-999999-1", "close": ${close("closed")}, "cwd": "${root}", "path": "${tmp}/catchwire-999999-1"}`,
+          );
+          yield* fs.writeFileString(
+            `${tmp}/catchwire-copies/catchwire-999999-2.json`,
+            `{"name": "catchwire-999999-2", "close": ${close("opening")}, "cwd": "${root}"}`,
+          );
+          yield* fs.makeDirectory(`${tmp}/catchwire-999999-3`);
+          yield* fs.writeFileString(
+            `${tmp}/catchwire-copies/catchwire-999999-3.json`,
+            `{"name": "catchwire-999999-3", "close": ${close("removed", `rm -rf ${tmp}/catchwire-999999-3;`)}, "cwd": "${root}", "path": "${tmp}/catchwire-999999-3"}`,
+          );
+          const calledOnce = ["opening", "removed"];
+          const first = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+          expect(first).toMatchObject({
+            code: 0,
+            stderr:
+              "catchwire: could not close the copy catchwire-999999-2 with sh -c echo opening >> " +
+              `${calls};  echo no such copy >&2; exit 1: no such copy\n`,
+          });
+          expect((yield* fs.readFileString(calls)).trim().split("\n").toSorted()).toStrictEqual(
+            calledOnce,
+          );
+          expect(yield* leftovers(tmp)).toStrictEqual([]);
+          const second = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+          expect(second).toMatchObject({ code: 0, stderr: "" });
+          expect((yield* fs.readFileString(calls)).trim().split("\n").toSorted()).toStrictEqual(
+            calledOnce,
+          );
         }),
     );
 
@@ -325,19 +452,7 @@ close = ["sh", "-c", "echo \\"$1\\" >> \\"$0\\"; sleep 1; rm -rf \\"$1\\"", "${c
             fakeMutant("the value is three", { title: "expect 3", find: "3", replace: "4" }),
           ]),
         );
-        yield* shell(root, "git", "init", "--quiet");
-        yield* shell(root, "git", "add", "--all");
-        yield* shell(
-          root,
-          "git",
-          "-c",
-          "user.name=a",
-          "-c",
-          "user.email=a@b",
-          "commit",
-          "-qm",
-          "c",
-        );
+        yield* commitAll(root);
         const fs = yield* FileSystem.FileSystem;
         yield* fs.writeFileString(`${root}/checks/value.txt`, "3\n");
         const result = yield* catchwireIn({ cwd: root, env: { TMPDIR: yield* scratchDirectory } }, [
