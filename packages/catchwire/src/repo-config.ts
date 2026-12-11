@@ -24,7 +24,7 @@ const Copy = Schema.Struct({ open: strings, close: strings });
 
 const regexProblem = (pattern: string): string | undefined => {
   try {
-    new RegExp(pattern, "u");
+    new RegExp(pattern, "gmu");
     return undefined;
   } catch (error) {
     return `${quoted(pattern)}: ${error instanceof Error ? error.message : String(error)}`;

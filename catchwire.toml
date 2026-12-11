@@ -16,4 +16,9 @@ command = [
 
 [changed]
 source = ["packages/*/src/**/*.ts", "scripts/*.ts"]
-ignore = ['^\s*//', '^\s*/?\*', '^\s*import\b', '^\s*export (\*|\{[^}]*\}) from\b', '^\s*\} from\b']
+ignore = [
+  '^\s*//',
+  '^\s*/\*[\s\S]*?\*/',
+  '^\s*import[\s{][^;]*;',
+  '^\s*export\s+(type\s+)?(\*|\{)[^;]*?\sfrom\s[^;]*;',
+]

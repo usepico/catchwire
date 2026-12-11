@@ -112,6 +112,23 @@ describe("catchwire changed", () => {
       }),
     );
 
+    it.effect(
+      "has nothing to check when an ignore pattern's match spans the lines a source file gained",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo({
+            ...base,
+            "catchwire.toml": changedConfig(
+              "source = [\"src/**/*.ts\"]\nignore = ['^export \\{[^}]*\\} from [^;]*;']",
+            ),
+          });
+          yield* commitTree(root, {
+            "src/add.ts": `${addSource}export {\n  add as plus,\n  add as sum,\n} from "./add.ts";\n`,
+          });
+          expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+        }),
+    );
+
     it.effect("has nothing to check when a source file only loses code", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);

@@ -20,10 +20,23 @@ export const sourceRule = ({ changed, catalogs, harness }: RepoConfig) => {
   return (path: string): boolean => source(path) && !never(path);
 };
 
+const touchedLines = (text: string, pattern: RegExp): ReadonlySet<number> => {
+  const marked = text.replace(pattern, (match) => match.replace(/[^\n]/gu, "\0"));
+  return new Set(
+    marked.split("\n").flatMap((line, index) => (line.includes("\0") ? [index + 1] : [])),
+  );
+};
+
 export const codeRule = ({ changed }: RepoConfig) => {
-  const ignore = (changed?.ignore ?? []).map((pattern) => new RegExp(pattern, "u"));
-  return (added: ReadonlyArray<string>): boolean =>
-    added.some((line) => line.trim() !== "" && !ignore.some((regex) => regex.test(line)));
+  const ignore = (changed?.ignore ?? []).map((pattern) => new RegExp(pattern, "gmu"));
+  return ({ text, added }: { readonly text: string; readonly added: ReadonlyArray<number> }) => {
+    const lines = text.split("\n");
+    const quiet = ignore.map((pattern) => touchedLines(text, pattern));
+    return added.some(
+      (number) =>
+        (lines[number - 1] ?? "").trim() !== "" && !quiet.some((touched) => touched.has(number)),
+    );
+  };
 };
 
 export const addedMutants = (

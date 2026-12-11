@@ -75,15 +75,18 @@ close = ["ovnfs", "rm", "{name}"]
 [changed] # optional: what `changed` counts as source code
 source = ["src/**/*.ts"] # the source files
 exclude = ["src/generated/**"] # optional: files the source globs match that are not source
-ignore = ['^\s*//', '^\s*import\s'] # optional: added lines that match one of these are not code
+ignore = [
+  '^\s*//',
+  '^\s*import\s[^;]*;',
+] # optional: lines a match of one of these touches are not code
 ```
 
 The schema is `RepoConfig` in
 [`packages/catchwire/src/repo-config.ts`](../packages/catchwire/src/repo-config.ts). `catalogs`,
 `tests`, `command`, `open`, `close`, `source` and `exclude` are non-empty lists of non-empty
 strings, and `timeout` is a number of seconds of at least 0.001, 120 when it is left out. `ignore`
-is a list of JavaScript regular expressions, compiled with the `u` flag; one that does not compile
-is a `catchwire.toml` problem. An unknown key is an error, so a typo fails instead of being
+is a list of JavaScript regular expressions, compiled with the `g`, `m` and `u` flags; one that does
+not compile is a `catchwire.toml` problem. An unknown key is an error, so a typo fails instead of being
 ignored. `check` validates `command` only as such a list; `run` spawns it, as
 [Harness protocol](#harness-protocol) describes. `{name}` in `open` and `close` stands for the
 copy's name; [Copies](#copies) describes both commands, and
@@ -366,11 +369,13 @@ $ echo $?
 - A file is source when one of the `[changed]` `source` globs matches it and no `exclude` glob, no
   catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
   and `changed` checks only the added and changed mutants.
-- A source file gained code when one of its added lines is not blank and matches none of the
-  `ignore` regular expressions. catchwire reads lines and knows no language: a repo quiets its
-  comments and imports with `ignore` patterns such as `^\s*//`. A line inside a multi-line
-  comment or import list that no pattern matches counts as code; pico's tool parses TypeScript
-  for this, and on 12 pico merges the line rule disagreed with the parser only on such lines.
+- A source file gained code when one of its added lines is not blank and no match of an `ignore`
+  pattern touches it. catchwire matches each pattern against the file's whole text, so `^` is the
+  start of any line and a match can span lines: `^\s*//` quiets a comment line, and
+  `^\s*import\s[^;]*;` every line of an import list. catchwire knows no language, so a repo
+  quiets its own comments and imports this way; pico's tool parses TypeScript for it instead.
+  Patterns matched one line at a time missed multi-line export lists in 4 of 12 pico merges, which
+  is why a match may span lines.
 - A mutant is added or changed when its catalog at the base, read with `git cat-file`, holds no
   equal mutant at the same catalog path. Two mutants are equal when their decoded values are, so
   `./src/add.ts` and `src/add.ts` are the same file, and a mutant whose `replace` changed runs again.

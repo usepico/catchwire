@@ -50,14 +50,14 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs an ex
 [[mutant]]
 id = "a blank added line is not code"
 file = "packages/catchwire/src/changed-rules.ts"
-find = 'line.trim() !== "" && '
+find = '(lines[number - 1] ?? "").trim() !== "" &&'
 replace = ""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
 
 [[mutant]]
 id = "an added line an ignore pattern matches is not code"
 file = "packages/catchwire/src/changed-rules.ts"
-find = "!ignore.some((regex) => regex.test(line))"
+find = "!quiet.some((touched) => touched.has(number))"
 replace = "true"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
 
@@ -111,11 +111,25 @@ replace = ""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "gives the same result for uncommitted changes, untracked files included, and says so" }
 
 [[mutant]]
-id = "only added lines can gain code, not removed ones"
+id = "only the lines the change added can gain code"
 file = "packages/catchwire/src/git-change.ts"
-find = '(line.startsWith("+") ? [line.slice(1)] : [])'
-replace = '(line.startsWith("+") || line.startsWith("-") ? [line.slice(1)] : [])'
+find = "return { text, added: addedLineNumbers(patch) };"
+replace = 'return { text, added: text.split("\n").map((_, index) => index + 1) };'
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file only loses code" }
+
+[[mutant]]
+id = "an ignore pattern quiets every line its match touches"
+file = "packages/catchwire/src/changed-rules.ts"
+find = 'match.replace(/[^\n]/gu, "\0")'
+replace = 'match.replace(/[^\n]/u, "\0")'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when an ignore pattern's match spans the lines a source file gained" }
+
+[[mutant]]
+id = "an ignore pattern's ^ matches at the start of each line"
+file = "packages/catchwire/src/changed-rules.ts"
+find = 'new RegExp(pattern, "gmu")'
+replace = 'new RegExp(pattern, "gu")'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
 
 [[mutant]]
 id = "a catalog at the base is read from git"
@@ -137,7 +151,7 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "exits 2 on
 [[mutant]]
 id = "an ignore pattern that is not a regular expression is a catchwire.toml problem"
 file = "packages/catchwire/src/repo-config.ts"
-find = 'new RegExp(pattern, "u");'
+find = 'new RegExp(pattern, "gmu");'
 replace = ""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "exits 2 on a base git cannot find or an ignore pattern that is not a regex" }
 

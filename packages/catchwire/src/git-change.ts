@@ -52,35 +52,34 @@ export const changeSince = (base: string) =>
     };
   });
 
-const patchLines = (patch: string): ReadonlyArray<string> => {
-  const lines = patch.split("\n");
-  const firstHunk = lines.findIndex((line) => line.startsWith("@@"));
-  return firstHunk === -1
-    ? []
-    : lines.slice(firstHunk).flatMap((line) => (line.startsWith("+") ? [line.slice(1)] : []));
-};
+const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/u;
+
+const addedLineNumbers = (patch: string): ReadonlyArray<number> =>
+  patch.split("\n").flatMap((line) => {
+    const [, start, count = "1"] = hunk.exec(line) ?? [];
+    if (start === undefined) return [];
+    return Array.from({ length: Number(count) }, (_, index) => Number(start) + index);
+  });
 
 export const addedLines = (since: string, { from, to }: Touched) =>
   Effect.gen(function* () {
-    if (from === undefined) {
-      const fs = yield* FileSystem.FileSystem;
-      return (yield* fs.readFileString(to)).split("\n");
-    }
+    const fs = yield* FileSystem.FileSystem;
+    const text = yield* fs.readFileString(to);
+    if (from === undefined) return { text, added: text.split("\n").map((_, index) => index + 1) };
     const paths = from === to ? [to] : [from, to];
-    return patchLines(
-      yield* git([
-        "diff",
-        "-U0",
-        "-M",
-        "--text",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        since,
-        "--",
-        ...paths,
-      ]),
-    );
+    const patch = yield* git([
+      "diff",
+      "-U0",
+      "-M",
+      "--text",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      since,
+      "--",
+      ...paths,
+    ]);
+    return { text, added: addedLineNumbers(patch) };
   });
 
 export const catalogsAt = (since: string, paths: ReadonlyArray<string>) =>
