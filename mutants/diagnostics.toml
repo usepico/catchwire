@@ -144,3 +144,38 @@ file = "packages/harness-command/src/vitest-preset.ts"
 find = '...(run.title === undefined ? [] : [`--testNamePattern=${literalPattern(run.title)}`]),'
 replace = '`--testNamePattern=${literalPattern(run.title ?? "")}`,'
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "runs every test of the file for a request without a title" }
+
+[[mutant]]
+id = "check reads the test file of a catcher that pins lines"
+file = "packages/catchwire/src/repo-check.ts"
+find = '...("lines" in catcher && catcher.lines.length > 0 ? [catcher.test] : []),'
+replace = "...[],"
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "accepts pinned lines that each equal exactly one line of the test file" }
+
+[[mutant]]
+id = "a run that stops on a failed baseline prints the first diagnostic of each catcher"
+file = "packages/catchwire/src/run-command.ts"
+find = "baselineFailureLines(entry.mutant.catcher, baseline.reason, baseline.diagnostic)"
+replace = "baselineFailureLines(entry.mutant.catcher, baseline.reason, undefined)"
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "stops before any mutant when a diagnostic catcher fails on the unmutated source" }
+
+[[mutant]]
+id = "catchwire-command has a tsc subcommand"
+file = "packages/harness-command/src/harness-command.ts"
+find = "Command.withSubcommands([vitest, nextest, tsc])"
+replace = "Command.withSubcommands([vitest, nextest])"
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic, and passes when tsc finds none" }
+
+[[mutant]]
+id = "catchwire-command nextest runs every test of the package for a request without a title"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'run.title === undefined ? "all()" :'
+replace = 'run.title === undefined ? "test(~)" :'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs every test of the package for a request without a title" }
+
+[[mutant]]
+id = "a harness outcome can carry diagnostics"
+file = "packages/harness-command/src/serve.ts"
+find = "      readonly diagnostics?: ReadonlyArray<Diagnostic>;\n"
+replace = ""
+catcher = { test = "packages/harness-command/src", harness = "typecheck" }

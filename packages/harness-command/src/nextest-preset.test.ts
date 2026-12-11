@@ -71,7 +71,7 @@ const timeoutForCargoRuns = 120_000;
 
 const ask = (
   cwd: string,
-  titles: ReadonlyArray<string>,
+  titles: ReadonlyArray<string | undefined>,
   args: ReadonlyArray<string> = ["nextest"],
   file = "src/lib.rs",
 ) =>
@@ -118,6 +118,42 @@ describe("catchwire-command nextest", () => {
           });
           for (const reply of result.replies)
             expect(reply).toHaveProperty("ms", expect.any(Number));
+        }),
+      timeoutForCargoRuns,
+    );
+
+    it.effect(
+      "runs every test of the package for a request without a title",
+      () =>
+        Effect.gen(function* () {
+          const twoTests = (second: string) => ({
+            "Cargo.toml": manifest("example"),
+            "src/lib.rs": `#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert_eq!(2 + 3, 5);
+    }
+
+    #[test]
+    fn subtracts() {
+        assert_eq!(3 - 2, ${second});
+    }
+}
+`,
+          });
+          const passing = yield* ask(yield* exampleRepo(twoTests("1")), [undefined]);
+          expect(passing).toMatchObject({
+            replies: [{ id: 1, status: "passed" }],
+            code: 0,
+            stderr: "",
+          });
+          const failing = yield* ask(yield* exampleRepo(twoTests("0")), [undefined]);
+          expect(failing).toMatchObject({
+            replies: [{ id: 1, status: "failed", reason: "assertion" }],
+            code: 0,
+            stderr: "",
+          });
         }),
       timeoutForCargoRuns,
     );
