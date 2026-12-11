@@ -911,5 +911,17 @@ shipyard config.
   catchwire and the harness of the checkout it runs in. Its `typecheck` harness runs
   `catchwire-command tsc -- bun run typecheck` for the mutants whose catcher is the type check.
 
-[`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these five commands for shipyard; the
-last is its `mutate` command.
+[`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these commands for shipyard, with
+`catchwire run` as its `mutate` command and `catchwire changed` as its `changed` command. Its pr
+and merge runs check `changed <base>` with the PR's merge base, and its ci run runs `mutate`, the
+whole catalog.
+
+## Distribution
+
+catchwire ships as one tarball, `usepico-catchwire-<version>.tgz`, attached to the GitHub release
+`v<version>`. `bun run pack` ([`scripts/pack.ts`](../scripts/pack.ts)) writes it to `dist/`: package
+`@usepico/catchwire` at the version in `packages/catchwire/package.json`, with two bins, each a
+`bun build --target bun` bundle of its package's `src/main.ts` and every module it imports.
+`catchwire` comes from `packages/catchwire` and `catchwire-command` from
+`packages/harness-command`. The tarball has no dependencies, and its bins run under Bun. A repo
+installs it by the release URL. Publishing to npm comes later.

@@ -32,3 +32,23 @@ at once, each in its own copy of the repo; the default is half the CPUs. `--json
 object per mutant and a summary object instead of text.
 
 The formats, the plan, and the rules behind them are in [docs/design.md](docs/design.md).
+
+## Install
+
+catchwire ships as a tarball on each GitHub release. Its bins start with `#!/usr/bin/env bun`, so
+Bun must be installed where they run.
+
+```sh
+bun add -d https://github.com/usepico/catchwire/releases/download/v<version>/usepico-catchwire-<version>.tgz
+```
+
+The package has two bins: `catchwire`, and `catchwire-command`, the harness that runs vitest,
+cargo-nextest or tsc for catchwire. `catchwire.toml` names the harness by its bin:
+
+```toml
+catalogs = ["mutants/*.toml"]
+
+[harness.vitest]
+tests = ["src/**/*.test.ts"]
+command = ["bunx", "catchwire-command", "vitest", "--", "bunx", "vitest", "run"]
+```
