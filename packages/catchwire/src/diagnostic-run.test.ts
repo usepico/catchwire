@@ -106,6 +106,68 @@ replace = "checks/a.txt:3"
       }),
     );
 
+    it.effect("never counts a diagnostic outside the repo as under the catcher's test", () =>
+      Effect.gen(function* () {
+        const whole = '{ test = ".", harness = "fake" }';
+        const result = yield* runIn(
+          repo([
+            mutant("a diagnostic in a parent directory is broken", {
+              replace: "../outside.txt:1",
+              catcher: whole,
+            }),
+            mutant("a diagnostic at an absolute path is broken", {
+              replace: "/outside.txt:1",
+              catcher: whole,
+            }),
+            mutant("a diagnostic in the repo is under its root", {
+              replace: "lib/b.txt:1",
+              catcher: whole,
+            }),
+          ]),
+        );
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "a diagnostic in a parent directory is broken": broken (every diagnostic lands outside ., the first at ../outside.txt:1: error FAKE1: declared)',
+            'mutants/fake.toml:9: "a diagnostic at an absolute path is broken": broken (every diagnostic lands outside ., the first at /outside.txt:1: error FAKE1: declared)',
+            'mutants/fake.toml:16: "a diagnostic in the repo is under its root": caught (diagnostic)',
+            "3 mutants tested in Xs: 1 caught, 2 broken",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("finds a pinned line in a file with CRLF line endings", () =>
+      Effect.gen(function* () {
+        const crlf = '{ test = "checks/crlf.txt", harness = "fake", lines = ["pinned"] }';
+        const result = yield* runIn({
+          ...repo([
+            mutant("a diagnostic on the pinned line catches", {
+              replace: "checks/crlf.txt:2",
+              catcher: crlf,
+            }),
+            mutant("a diagnostic off the pinned line survives", {
+              replace: "checks/crlf.txt:1",
+              catcher: crlf,
+            }),
+          ]),
+          "checks/crlf.txt": "first\r\npinned\r\n",
+        });
+        expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "a diagnostic on the pinned line catches": caught (diagnostic)',
+            'mutants/fake.toml:9: "a diagnostic off the pinned line survives": survived (no diagnostic on the pinned line "pinned"; the first in checks/crlf.txt is at checks/crlf.txt:1: error FAKE1: declared)',
+            "2 mutants tested in Xs: 1 caught, 1 survived",
+            "",
+          ].join("\n"),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect(
       "sends no title, and runs a catcher once on the unmutated source whatever its lines",
       () =>

@@ -74,6 +74,30 @@ describe("catchwire-command tsc", () => {
     );
 
     it.effect(
+      "parses an error line whole when the command writes to stderr in the middle of it",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "tsconfig.json": tsconfig, "src/kind.ts": kind });
+          const result = yield* ask(root, [
+            "tsc",
+            "--",
+            "sh",
+            "-c",
+            "printf 'src/ki'; sleep 0.2; echo warning >&2; sleep 0.2; echo 'nd.ts(7,1): error TS2678: sample'; exit 2",
+          ]);
+          expect(result).toMatchObject({
+            reply: {
+              status: "failed",
+              reason: "diagnostic",
+              diagnostics: [{ file: "src/kind.ts", line: 7, message: "error TS2678: sample" }],
+            },
+            code: 0,
+          });
+        }),
+      timeoutForTscRuns,
+    );
+
+    it.effect(
       "exits with the command's output when the command fails without a diagnostic",
       () =>
         Effect.gen(function* () {

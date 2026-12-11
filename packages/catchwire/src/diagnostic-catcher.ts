@@ -5,7 +5,7 @@ import { type Finding, quoted, shownPath } from "./problem.ts";
 import type { Verdict } from "./verdict.ts";
 
 const linesEqualTo = (text: string, pin: string): ReadonlyArray<number> =>
-  text.split("\n").flatMap((line, index) => (line === pin ? [index + 1] : []));
+  text.split(/\r?\n/u).flatMap((line, index) => (line === pin ? [index + 1] : []));
 
 export const pinProblems = (
   { test, lines: pins }: DiagnosticCatcher,
@@ -44,8 +44,11 @@ export const pinProblems = (
 export const diagnosticText = ({ file, line, message }: Diagnostic): string =>
   `${shownPath(file)}:${line}: ${message}`;
 
+const isOutsideRoot = (file: string): boolean =>
+  file === ".." || file.startsWith("../") || file.startsWith("/");
+
 const isUnder = (file: string, test: string): boolean =>
-  test === "." || file === test || file.startsWith(`${test}/`);
+  !isOutsideRoot(file) && (test === "." || file === test || file.startsWith(`${test}/`));
 
 export const diagnosticVerdict = (
   { test, lines: pins }: DiagnosticCatcher,

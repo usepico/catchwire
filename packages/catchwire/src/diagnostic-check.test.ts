@@ -61,6 +61,17 @@ describe("catchwire check: diagnostic catchers", () => {
       }),
     );
 
+    it.effect("matches pinned lines in a file with CRLF line endings", () =>
+      Effect.gen(function* () {
+        expect(
+          yield* checked({
+            ...repo(`{ test = "src/kind.ts", harness = "typecheck", lines = ['    case "a":'] }`),
+            "src/kind.ts": kind.replaceAll("\n", "\r\n"),
+          }),
+        ).toStrictEqual({ code: 0, stdout: "1 mutant in 1 catalog checks out\n", stderr: "" });
+      }),
+    );
+
     it.effect(
       "reports a pinned line that matches no line or two, and a pin that is only part of a line",
       () =>

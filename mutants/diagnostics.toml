@@ -1,7 +1,7 @@
 [[mutant]]
 id = "a diagnostic catcher catches a mutant only by a diagnostic under its test"
 file = "packages/catchwire/src/diagnostic-catcher.ts"
-find = 'test === "." || file === test || file.startsWith(`${test}/`)'
+find = '(test === "." || file === test || file.startsWith(`${test}/`))'
 replace = 'true'
 catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "judges a mutant by where the diagnostics land" }
 
@@ -102,3 +102,24 @@ file = "packages/protocol/src/protocol.ts"
 find = '"timeout", "diagnostic"'
 replace = '"timeout"'
 catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "reports each tsc error as a diagnostic" }
+
+[[mutant]]
+id = "a diagnostic outside the repo is never under a catcher's test"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = '!isOutsideRoot(file) && '
+replace = ''
+catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "never counts a diagnostic outside the repo" }
+
+[[mutant]]
+id = "a pin matches a line that ends in CRLF"
+file = "packages/catchwire/src/diagnostic-catcher.ts"
+find = 'text.split(/\r?\n/u)'
+replace = 'text.split("\n")'
+catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "matches pinned lines in a file with CRLF line endings" }
+
+[[mutant]]
+id = "catchwire-command tsc parses stdout apart from stderr"
+file = "packages/harness-command/src/tsc-preset.ts"
+find = 'handle.stdout'
+replace = 'handle.all'
+catcher = { test = "packages/harness-command/src/tsc-preset.test.ts", title = "parses an error line whole when the command writes to stderr" }

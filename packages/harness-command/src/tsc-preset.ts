@@ -34,11 +34,16 @@ export const runTsc = (command: ReadonlyArray<string>) => () =>
         detached: false,
       }),
     );
-    const [output, code] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
-      { concurrency: 2 },
+    const [stdout, stderr, code] = yield* Effect.all(
+      [
+        Stream.mkString(Stream.decodeText(handle.stdout)),
+        Stream.mkString(Stream.decodeText(handle.stderr)),
+        handle.exitCode,
+      ],
+      { concurrency: 3 },
     ).pipe(Effect.onInterrupt(() => killTree(handle)));
-    const diagnostics = diagnosticsOf(output);
+    const diagnostics = [...diagnosticsOf(stdout), ...diagnosticsOf(stderr)];
+    const output = `${stdout}\n${stderr}`;
     if (diagnostics.length > 0)
       return { status: "failed", reason: "diagnostic", diagnostics } satisfies Outcome;
     if (code === 0) return { status: "passed" } satisfies Outcome;
