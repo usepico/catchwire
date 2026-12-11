@@ -75,16 +75,22 @@ export const checkRepo = (root: string, config: RepoConfig, lineOf: LineOf) =>
     return { catalogs, mutants, files, problems };
   });
 
-export const reportProblems = (checked: {
+export interface Checked {
   readonly catalogs: ReadonlyArray<Catalog>;
   readonly mutants: ReadonlyArray<Mutant>;
   readonly problems: ReadonlyArray<Problem>;
-}) =>
+}
+
+export const printProblems = ({ catalogs, mutants, problems }: Checked) =>
   Effect.gen(function* () {
-    const { catalogs, mutants, problems } = checked;
     for (const problem of problems) yield* Console.log(problemLine(problem));
     yield* Console.log(
       summaryLine(problems, { mutants: mutants.length, catalogs: catalogs.length }),
     );
-    if (problems.length > 0) return yield* new ProblemsFound();
+  });
+
+export const reportProblems = (checked: Checked) =>
+  Effect.gen(function* () {
+    yield* printProblems(checked);
+    if (checked.problems.length > 0) return yield* new ProblemsFound();
   });

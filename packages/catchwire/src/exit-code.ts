@@ -11,7 +11,7 @@ import { quoted } from "./problem.ts";
 import { ProblemsFound } from "./repo-check.ts";
 import { ConfigInvalid } from "./repo-config.ts";
 import { CopyFailed } from "./repo-copy.ts";
-import { RunFailed } from "./run-command.ts";
+import { RunFailed } from "./run-workers.ts";
 import { UsageError } from "./selection.ts";
 
 const exitCodeOf = (cause: Cause.Cause<unknown>): number => {

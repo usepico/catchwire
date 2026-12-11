@@ -75,7 +75,7 @@ catcher = { test = "packages/catchwire/src/check.test.ts", title = "names a cata
 [[mutant]]
 id = "check exits 1 when it finds a problem"
 file = "packages/catchwire/src/repo-check.ts"
-find = "if (problems.length > 0) return yield* new ProblemsFound();"
+find = "if (checked.problems.length > 0) return yield* new ProblemsFound();"
 replace = ""
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 1 when a catalog glob matches no file, and names the glob" }
 

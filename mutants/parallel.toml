@@ -1,0 +1,203 @@
+[[mutant]]
+id = "each worker writes a mutant's files into its own copy"
+file = "packages/catchwire/src/mutant-run.ts"
+find = "[path.join(root, path.relative(files.root, file)), texts] as const"
+replace = "[file, texts] as const"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "prints the verdicts of --jobs 4 in catalog order, exactly as --jobs 1 prints them" }
+
+[[mutant]]
+id = "the verdicts of parallel workers come out in catalog order"
+file = "packages/catchwire/src/worker-pool.ts"
+find = "yield* Deferred.into(run(worker, slot.item), slot.result);"
+replace = "yield* Deferred.into(Effect.tap(run(worker, slot.item), (value) => inOrder(slot.item, value)), slot.result);"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "prints the verdicts of --jobs 4 in catalog order, exactly as --jobs 1 prints them" }
+
+[[mutant.also]]
+find = "Effect.tap(Deferred.await(result), (value) => inOrder(item, value)),"
+replace = "Deferred.await(result),"
+
+[[mutant]]
+id = "a run opens no more workers than it has mutants"
+file = "packages/catchwire/src/run-command.ts"
+find = "{ length: Math.max(1, Math.min(options.jobs, selected.length)) - 1 },"
+replace = "{ length: Math.max(1, options.jobs) - 1 },"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens no more workers than there are mutants" }
+
+[[mutant]]
+id = "--jobs defaults to half the CPUs"
+file = "packages/catchwire/src/run-command.ts"
+find = "Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))"
+replace = "Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)) + 1"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "defaults to half the CPUs, and at least one worker" }
+
+[[mutant]]
+id = "--jobs takes a positive integer"
+file = "packages/catchwire/src/run-command.ts"
+find = "(jobs) => jobs >= 1,"
+replace = "(jobs) => jobs >= 0,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer, with nothing on stdout" }
+
+[[mutant]]
+id = "Ctrl-C stops the harnesses of every worker"
+file = "packages/catchwire/src/run-workers.ts"
+find = "(scope, exit) => Scope.close(scope, exit),"
+replace = "() => Effect.void,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "on SIGINT with every worker busy, stops each harness, removes each copy, and exits 130" }
+
+[[mutant]]
+id = "--json prints JSON Lines instead of text"
+file = "packages/catchwire/src/run-command.ts"
+find = "json ? jsonReporter(context) : humanReporter(context);"
+replace = "humanReporter(context);"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "a caught mutant's JSON object carries the reason it was caught"
+file = "packages/catchwire/src/json-report.ts"
+find = "? { reason: verdict.reason } : {}),"
+replace = "? {} : {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "a broken mutant's JSON object carries the end of the harness's stderr"
+file = "packages/catchwire/src/json-report.ts"
+find = "? { output: verdict.stderr } : {}),"
+replace = "? {} : {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "a mutant's JSON object names its diagnostic catcher's pinned lines"
+file = "packages/catchwire/src/json-report.ts"
+find = 'catcher: catcherOf(entry, "with lines"),'
+replace = 'catcher: catcherOf(entry, "without lines"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "names a diagnostic catcher's pinned lines in a mutant, not in a baseline" }
+
+[[mutant]]
+id = "a baseline's JSON object names no pinned lines"
+file = "packages/catchwire/src/json-report.ts"
+find = 'catcher: catcherOf(entry, "without lines"),'
+replace = 'catcher: catcherOf(entry, "with lines"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "names a diagnostic catcher's pinned lines in a mutant, not in a baseline" }
+
+[[mutant]]
+id = "the JSON summary counts each outcome"
+file = "packages/catchwire/src/json-report.ts"
+find = 'caught: tally("caught"),'
+replace = 'caught: tally("survived"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts the catchers that fail on the unmutated source"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary([], { failing: failures.length }),"
+replace = "summary([], {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints the catchers that fail on the unmutated source, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts check's problems"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary([], { problems: problems.length }),"
+replace = "summary([], {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints check's problems, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts the lines harnesses wrote after their last reply"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary(verdicts, { problems: unsolicited.length }),"
+replace = "summary(verdicts, {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints a line a harness wrote after its last reply as a problem" }
+
+[[mutant]]
+id = "the JSON summary says when the working tree had uncommitted changes"
+file = "packages/catchwire/src/json-report.ts"
+find = "uncommitted: dirty,"
+replace = "uncommitted: false,"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed's JSON summary counts the source files that gained code and those with no mutant"
+file = "packages/catchwire/src/json-report.ts"
+find = "        ...changed,\n"
+replace = ""
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed --json prints each source file that gained code with no mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = 'yield* printJson({ catchwire: 1, kind: "unmutated", file: path });'
+replace = "yield* Effect.void;"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed --json prints a summary when it runs no mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = "} else if (json) yield* reporter.finished([], []);"
+replace = "}"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "a worker finds a mutant's file in its copy by its path under the first copy's real root"
+file = "packages/catchwire/src/files.ts"
+find = "root: Effect.succeed(realRoot),"
+replace = 'root: Effect.succeed("/"),'
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "prints the verdicts of --jobs 4 in catalog order, exactly as --jobs 1 prints them" }
+
+[[mutant]]
+id = "the text output prints a verdict line for each mutant"
+file = "packages/catchwire/src/run-report.ts"
+find = "mutant: (entry, verdict) => printAll(verdictLines(entry, verdict)),"
+replace = "mutant: () => Effect.void,"
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "a survived or broken verdict explains why"
+file = "packages/catchwire/src/verdict.ts"
+find = "return verdict.why;"
+replace = 'return "";'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+
+[[mutant]]
+id = "the workers run the baselines at once"
+file = "packages/catchwire/src/run-workers.ts"
+find = "const ran = yield* onWorkers(workers, firstOfEach(selected),"
+replace = "const ran = yield* onWorkers(workers.slice(0, 1), firstOfEach(selected),"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "runs the baselines and the mutants on every worker at once" }
+
+[[mutant]]
+id = "the workers run the mutants at once"
+file = "packages/catchwire/src/run-workers.ts"
+find = "const verdicts = yield* onWorkers(\n          workers,\n"
+replace = "const verdicts = yield* onWorkers(\n          workers.slice(0, 1),\n"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "runs the baselines and the mutants on every worker at once" }
+
+[[mutant]]
+id = "a usage error leaves stdout empty"
+file = "packages/catchwire/src/catchwire.ts"
+find = "      usageOnStderr,\n"
+replace = "      Layer.empty,\n"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer, with nothing on stdout" }
+
+[[mutant]]
+id = "two workers never share a copy"
+file = "packages/catchwire/src/repo-copy.ts"
+find = "      ...taken.map((other) => {"
+replace = "      ...taken.slice(taken.length).map((other) => {"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "stops before any test when a [copy] open command gives two workers the same copy" }
+
+[[mutant]]
+id = "a run closes the copies of a dead run before it opens its own"
+file = "packages/catchwire/src/run-command.ts"
+find = "    yield* closeStaleCopies(directory).pipe(\n      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),\n    );\n    yield* withRepoCopies("
+replace = "    yield* withRepoCopies("
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "closes every copy of a killed --jobs 4 run before the next run opens its own" }
+
+[[mutant.also]]
+find = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n"
+replace = "      runInCopy(copy, config, lineOf, directory, options),\n    );\n    yield* closeStaleCopies(directory).pipe(\n      Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),\n    );\n"
+
+[[mutant]]
+id = "the workers' copies open at once"
+file = "packages/catchwire/src/repo-copy.ts"
+find = "concurrency: \"unbounded\",\n              discard: false,"
+replace = "concurrency: 1,\n              discard: false,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens the copies after the first at once" }

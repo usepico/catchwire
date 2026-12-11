@@ -239,6 +239,11 @@ Problems found:
   that does not exist;
 - a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
 
+A usage error in any command, such as an unknown flag or a flag value that fails its check, prints
+the command's help and the error on stderr, leaves stdout empty, and exits 2, `--json` or not, as
+git and cargo print theirs on stderr. `--help` prints the help on stdout. `usageOnStderr` in
+[`catchwire.ts`](../packages/catchwire/src/catchwire.ts) sends it there.
+
 ## `catchwire run`
 
 `run` runs the mutants of every catalog, or of the catalogs under the paths it is given, in a copy
@@ -267,12 +272,14 @@ A run goes in this order:
 
 1. It reads `catchwire.toml`. A path argument with no catalog under it, or one that leaves the
    repo, is a usage error.
-2. It closes the copies that dead runs left behind, and opens its own copy of the repo as it is,
-   uncommitted and untracked files included (see [Copies](#copies)).
+2. It closes the copies that dead runs left behind, and opens the first worker's copy of the repo
+   as it is, uncommitted and untracked files included (see [Copies](#copies)).
 3. It applies every `check` rule to the copy. Problems print exactly as `check` prints them, and
-   the run exits 1 without running a test.
-4. Baseline: each catcher of the selected mutants runs once on the unmutated source. A catcher
-   that fails stops the run before any mutant is applied:
+   the run exits 1 without running a test. Then it opens a copy for each further worker, all at
+   once (see [Parallel workers](#parallel-workers)).
+4. Baseline: each catcher of the selected mutants runs once on the unmutated source, on whichever
+   worker is free. A catcher that fails stops the run, once every baseline is done, before any
+   mutant is applied:
 
    ```text
    src/add.test.ts: "adds two numbers": fails on the unmutated source (assertion)
@@ -291,11 +298,13 @@ A run goes in this order:
    A catcher that runs no test, or whose harness breaks, gives its mutants that verdict without
    applying them (see [Verdicts](#verdicts)).
 
-5. For each mutant in catalog order, catchwire starts the catcher's harness if none is running,
-   so a harness never loads mutated source. Then it writes the mutated files into the copy, sends
-   the run request, and writes the original text back. `mutantVerdict` in
-   [`mutant-run.ts`](../packages/catchwire/src/mutant-run.ts) holds this step.
-6. It stops every harness and closes the copy. Ctrl-C does the same, and the run exits 130.
+5. Each worker takes the next mutant in catalog order. It starts the catcher's harness in its own
+   copy if none is running there, so a harness never loads mutated source. Then it writes the
+   mutated files into its copy, sends the run request, and writes the original text back.
+   `mutantVerdict` in [`mutant-run.ts`](../packages/catchwire/src/mutant-run.ts) holds this step.
+   A verdict prints as soon as every earlier mutant has one, so the lines come in catalog order.
+6. It stops every worker's harnesses and closes every copy. Ctrl-C does the same, and the run
+   exits 130.
 
 `catchwire run packages/protocol` runs the catalogs whose path is under `packages/protocol`. A path
 names a directory or a catalog file, and `.` names the whole repo. `--shard <index>/<count>`, such
@@ -303,7 +312,8 @@ as `--shard 2/4`, runs one part of the selected mutants: catchwire groups the mu
 in catalog order, and deals the groups round-robin, so a catcher's mutants share one shard and its
 baseline runs once. A shard that holds no mutant exits 0. `catalogFilter`, `parseShard` and
 `shardOf` in [`selection.ts`](../packages/catchwire/src/selection.ts) hold these rules, ported
-from pico's `scripts/mutate-shard.ts`.
+from pico's `scripts/mutate-shard.ts`. `--shard` and `--jobs` combine: the workers split the
+shard's mutants.
 
 | Exit code | Meaning                                                                                                                                                                                                                                             |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -314,8 +324,8 @@ from pico's `scripts/mutate-shard.ts`.
 
 ### Copies
 
-catchwire never writes the working tree. It runs every mutant in one copy of the repo; PR 5 makes
-that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
+catchwire never writes the working tree. Each worker runs its mutants in a copy of the repo of
+its own, named `catchwire-<pid>-<n>` for worker `<n>`.
 
 Each run keeps its copies and their ledger in `$TMPDIR/catchwire-<uid>`, with the uid of the user
 who runs it. The system temp directory keeps them out of the repo's test and lint globs. A later run
@@ -331,8 +341,10 @@ use`, worded like ssh's `bad ownership or modes for directory`.
 - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
   path, then runs `close` in the repo root to remove it. Ctrl-C stops a running `open`, and the run
   then closes whatever it opened. A path that is empty, is not a directory,
-  or overlaps the working tree stops the run with exit code 2 before any test runs. A path
-  overlaps when, after symlinks resolve, it is the working tree, lies inside it, or contains it.
+  or overlaps the working tree or another worker's copy stops the run with exit code 2 before any
+  test runs. A path overlaps when, after symlinks resolve, it is that directory, lies inside it, or
+  contains it: `the [copy] open command <open> printed "<path>", which is the copy of worker 1`.
+  An `open` that ignores `{name}` and prints the same path each time can serve one worker only.
   `{name}` in either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder
   as it is, uncommitted and untracked files and `node_modules` included, and it forks an ovnfs
   checkout in place of copying it.
@@ -341,9 +353,10 @@ A run that is killed cannot close its copy, so each run records its copies in a 
 `$TMPDIR/catchwire-<uid>/<name>.json`, one file per open copy, written to a temporary file and
 renamed into place. The entry is named after the copy, so it carries the run's pid. It holds the
 close command with the directory to run it in, and the copy's path: the built-in copy's path from
-the start, and the path `open` printed once it returns. A run closes a copy in the repo root it was
+the start, and the path `open` printed once it returns. A run of four workers has four entries, and a
+later run closes each of them as below. A run closes a copy in the repo root it was
 opened from, or in `$TMPDIR/catchwire-<uid>` when that root no longer exists, so a working tree
-removed after a killed run does not block the cleanup. Before it opens its own copy, a run closes
+removed after a killed run does not block the cleanup. Before it opens its own copies, a run closes
 the copy of every entry whose pid `ps` no longer finds; it never touches an entry of a live run. To
 close a dead run's copy, a run first claims the entry by renaming it to `<name>.json.closing-<pid>`
 with its own pid, so of two runs that start together only one closes it. A claim whose pid is dead
@@ -371,7 +384,8 @@ needs an added or changed mutant whose `file` is that source file, and every add
 mutant must be caught. It first applies every `check` rule to the working tree, and a problem
 prints and exits as in `check`, so a broken catalog never passes as nothing to check. Then it
 prints the source files that have no such mutant, a summary, and runs the added and changed mutants exactly as [`catchwire run`](#catchwire-run) does, with the
-same copy, harnesses, verdict lines and run summary. The command is in
+same copies, harnesses, verdict lines and run summary; it takes `run`'s `--jobs` and `--json`.
+The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
 in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts), and the git reads are in
 [`git-change.ts`](../packages/catchwire/src/git-change.ts). The rules are ported from pico's
@@ -768,11 +782,98 @@ Two rules differ from pico's tool on purpose:
 
 Rust's `cargo check --message-format=json` has no preset yet.
 
-## Parallel workers and `--json` (sketch, PR 5)
+## Parallel workers and `--json`
 
-Each worker gets its own copy of the source and its own harness process, so harnesses never see
-parallelism. `catchwire run --json` prints one result per mutant with `outcome`, `reason`
-(assertion, thrown, timeout, diagnostic), and `ms`.
+### Parallel workers
+
+`catchwire run --jobs <n>` runs the mutants on `<n>` workers at once. Each worker has its own copy
+of the repo, opened as [Copies](#copies) describes, and its own harness processes inside that copy,
+so a harness never sees parallelism and the protocol is the same as for one worker. `<n>` is a
+positive integer; `0`, a negative number or a fraction is a usage error, exit code 2. The name
+follows `make --jobs` and `cargo build --jobs`.
+
+The default is half the CPUs, at least 1. Catchers often start processes of their own, such as
+pico's CLI tests, which start daemons: on a 10-core Mac, 80 of pico's catchers took 43.0s, 16.3s
+and 13.9s on 1, 4 and 8 workers, so workers beyond about half the cores buy little. `--jobs 1` runs
+as catchwire ran before it had workers: one copy, one harness per name, the same requests in the
+same order.
+
+A run opens `min(--jobs, selected mutants)` workers, at least one, so a run of 3 mutants opens no
+idle copies. It opens the first worker's copy, checks it, then opens the other workers' copies at
+once. The two phases of [`catchwire run`](#catchwire-run) stay apart: every distinct baseline runs,
+spread over the workers, before any mutant is applied, and a failing baseline stops the run with
+the same output as on one worker. Then the workers take mutants from one queue in catalog order,
+each mutant to whichever worker is free. A mutant's files are written into the copy of the worker
+that runs it.
+
+The output does not depend on `--jobs`: verdict lines print in catalog order, each as soon as
+every earlier mutant has its verdict, and only the summary's time differs. The exception is a
+harness that breaks the protocol, whose damage depends on which mutant its worker runs next.
+
+`runOnWorkers` in [`run-workers.ts`](../packages/catchwire/src/run-workers.ts) runs the two
+phases, `onWorkers` in [`worker-pool.ts`](../packages/catchwire/src/worker-pool.ts) hands items to
+free workers and releases the results in order, and `withRepoCopies` in
+[`repo-copy.ts`](../packages/catchwire/src/repo-copy.ts) opens and closes the copies. The workers'
+harnesses live in one scope whose finalizers run in parallel, so Ctrl-C stops every worker's
+harnesses at once, then closes every copy at once.
+
+### `--json`
+
+`catchwire run --json` and `catchwire changed <base> --json` print JSON Lines on stdout instead of
+text: one object per line, and nothing else on stdout. The exit codes are those of the text
+output. Messages that print on stderr in text mode, such as a stale copy that would not close, a
+usage error or another error that exits 2, still print on stderr, so a run that exits 2 or 130 may
+end without a summary. Every object carries `"catchwire": 1`, the format's version, and a `kind`,
+the way `go test -json` carries `Action` and cargo's JSON messages carry `reason`. The schema is `JsonLine` in
+[`json-report.ts`](../packages/catchwire/src/json-report.ts). A run of four mutants, with each
+object wrapped onto two or three lines here:
+
+```text
+{"catchwire": 1, "kind": "mutant", "catalog": "mutants/add.toml", "line": 2, "id": "add returns the sum", "file": "src/add.ts",
+ "catcher": {"harness": "vitest", "test": "src/add.test.ts", "title": "adds"}, "outcome": "caught", "reason": "assertion", "detail": "assertion", "ms": 412}
+{"catchwire": 1, "kind": "mutant", "catalog": "mutants/add.toml", "line": 9, "id": "add ignores the order of its arguments", "file": "src/add.ts",
+ "catcher": {"harness": "vitest", "test": "src/add.test.ts", "title": "adds"}, "outcome": "survived", "detail": "every test passed", "ms": 388}
+{"catchwire": 1, "kind": "mutant", "catalog": "mutants/kind.toml", "line": 2, "id": "a kind can be b", "file": "src/kind.ts",
+ "catcher": {"harness": "typecheck", "test": "src/kind.ts", "lines": ["    case \"b\":"]}, "outcome": "caught", "reason": "diagnostic", "detail": "diagnostic", "ms": 2310}
+{"catchwire": 1, "kind": "mutant", "catalog": "mutants/add.toml", "line": 23, "id": "add runs under the other harness", "file": "src/add.ts",
+ "catcher": {"harness": "other", "test": "src/add.test.ts", "title": "adds"}, "outcome": "broken",
+ "detail": "on the unmutated source, the harness exited with code 3 before its handshake", "output": ["cannot start: no runtime"], "ms": 0}
+{"catchwire": 1, "kind": "summary", "mutants": 4, "caught": 2, "survived": 1, "empty": 0, "broken": 1, "failing": 0, "problems": 0,
+ "ms": 3311, "jobs": 4, "uncommitted": false}
+```
+
+| `kind`      | When                                                                                                       | Keys                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`              |
+| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                      |
+| `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                             |
+| `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                 |
+| `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted` |
+
+- `catalog`, `line`, `id` and `file` mean what they mean in `diff --json`: `line` is the line of
+  the mutant's `id`, left out when catchwire cannot find it, and `file` is the file of the first
+  edit.
+- `catcher` holds the `harness` that runs it, its `test`, and its `title`, or for a diagnostic
+  catcher its pinned `lines` when it has any. A `baseline` catcher leaves `lines` out, since
+  catchers that differ only in `lines` share one baseline.
+- `outcome` is the verdict: `caught`, `survived`, `empty` or `broken`. `reason` is there only for
+  `caught`: `assertion`, `thrown`, `timeout` or `diagnostic`. `detail` is the text the verdict line
+  shows in parentheses, and `output` the end of a broken harness's stderr, the lines the text output
+  indents under it, left out when there are none.
+- `ms` of a mutant is how long its own run took, from writing its files to writing them back,
+  a harness start included; it is 0 for a mutant whose verdict came from its catcher's baseline.
+- A `baseline` object's `reason` is the failure's reason, and `diagnostic`, when the harness sent
+  one, is the first diagnostic as the protocol carries it: `file`, `line` and `message`.
+- A `problem` from `check` has the `file`, `line`, `id` and `message` its text line shows; a
+  harness's extra lines have `harness` and the `message` that follows the harness's name in text.
+- The summary counts the mutants tested, each outcome, the catchers `failing` on the unmutated
+  source, and the `problems`. `ms` is the wall time of the whole command, `jobs` the `--jobs`
+  value, and `uncommitted` whether the working tree had uncommitted changes. `changed` adds
+  `gained`, the source files that gained code, and `unmutated`, those of them with no mutant, once
+  it has compared the trees; when it runs no mutant its summary is the only line after the
+  `unmutated` objects.
+- Keys are single lowercase words, and a reader ignores keys it does not know, as in the harness
+  protocol; a change of meaning bumps `catchwire`.
 
 ## Mechanism and policy
 
@@ -789,7 +890,7 @@ shipyard config.
 | 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, catchwire's own catalog of the behaviors this PR adds, and shipyard's `mutate` command |
 | 3   | `catchwire changed <base>`, its `[changed]` table, and catalog entries for the behaviors of `check` and `changed`                                                     |
 | 4   | compile-diagnostic catchers                                                                                                                                           |
-| 5   | one source copy per worker in parallel, and `--json` results                                                                                                          |
+| 5   | `--jobs`: parallel workers, each with its own copy and harnesses; `--json` results for `run` and `changed`                                                            |
 | 6   | the persistent vitest harness                                                                                                                                         |
 | 7   | `catchwire diff <base> [<head>]`: added, removed, renamed and changed mutants, as text or JSON                                                                        |
 

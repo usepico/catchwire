@@ -16,6 +16,7 @@ export type Source = { readonly realPath: string; readonly text: string } | Unus
 export type TestFile = "file" | "directory" | Unusable;
 
 export interface Files {
+  readonly root: string;
   readonly sources: ReadonlyMap<RepoPath, Source>;
   readonly tests: ReadonlyMap<RepoPath, TestFile>;
 }
@@ -127,6 +128,7 @@ export const repoFiles = (root: string, sources: Iterable<RepoPath>, tests: Iter
     const paths = yield* Path.Path;
     const realRoot = yield* fs.realPath(root);
     return yield* Effect.all({
+      root: Effect.succeed(realRoot),
       sources: statesOf(sources, (path) => source(realRoot, paths.join(root, path))),
       tests: statesOf(tests, (path) => testFile(realRoot, paths.join(root, path))),
     });

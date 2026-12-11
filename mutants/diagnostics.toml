@@ -161,9 +161,9 @@ catcher = { test = "packages/catchwire/src/diagnostic-check.test.ts", title = "r
 
 [[mutant]]
 id = "a run that stops on a failed baseline prints the first diagnostic of each catcher"
-file = "packages/catchwire/src/run-command.ts"
-find = "baselineFailureLines(entry.mutant.catcher, baseline.reason, baseline.diagnostic)"
-replace = "baselineFailureLines(entry.mutant.catcher, baseline.reason, undefined)"
+file = "packages/catchwire/src/run-workers.ts"
+find = "diagnostic: baseline.diagnostic"
+replace = "diagnostic: undefined"
 catcher = { test = "packages/catchwire/src/diagnostic-run.test.ts", title = "stops before any mutant when a diagnostic catcher fails on the unmutated source" }
 
 [[mutant]]

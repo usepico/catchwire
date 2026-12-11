@@ -1,3 +1,4 @@
+import type * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -69,18 +70,22 @@ const copyBuiltIn = (root: string, to: string) =>
     return yield* new CopyFailed({ message: `could not copy the repo: ${failure}` });
   });
 
-const overlapOf = (path: Path.Path, root: string, copy: string) => {
+const overlapOf = (path: Path.Path, other: string, copy: string, name: string, same: string) => {
   const within = (inner: string, outer: string) => {
     const relative = path.relative(outer, inner);
     return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   };
-  if (within(copy, root))
-    return copy === root ? "is the working tree, not a copy of it" : "is inside the working tree";
-  if (within(root, copy)) return "contains the working tree";
+  if (within(copy, other)) return copy === other ? same : `is inside ${name}`;
+  if (within(other, copy)) return `contains ${name}`;
   return undefined;
 };
 
-const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
+interface Taken {
+  readonly real: string;
+  readonly index: number;
+}
+
+const copyByCommand = (root: string, open: ReadonlyArray<string>, index: number, taken: Taken[]) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -98,52 +103,101 @@ const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
       return yield* new CopyFailed({
         message: `${command} printed ${quoted(printed)}, which is not a directory`,
       });
-    const overlap = overlapOf(path, yield* fs.realPath(root), yield* fs.realPath(copy));
+    const realRoot = yield* fs.realPath(root);
+    const real = yield* fs.realPath(copy);
+    const overlaps = [
+      overlapOf(path, realRoot, real, "the working tree", "is the working tree, not a copy of it"),
+      ...taken.map((other) => {
+        const name = `the copy of worker ${other.index}`;
+        return overlapOf(path, other.real, real, name, `is ${name}`);
+      }),
+    ];
+    const overlap = overlaps.find((found) => found !== undefined);
     if (overlap !== undefined)
       return yield* new CopyFailed({
         message: `${command} printed ${quoted(printed)}, which ${overlap}`,
       });
+    taken.push({ real, index });
     return copy;
   });
 
 const openCopy = (
   config: RepoConfig,
   directory: string,
-  restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+  index: number,
+  opened: Map<number, CopyEntry>,
+  taken: Taken[],
 ) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const root = path.resolve(".");
-    const name = `catchwire-${ownPid}-1`;
+    const name = `catchwire-${ownPid}-${index}`;
     const builtIn = path.join(directory, name);
     const opening: CopyEntry =
       config.copy === undefined
         ? { name, close: ["rm", "-rf", builtIn], cwd: root, path: builtIn }
         : { name, close: named(config.copy.close, name), cwd: root };
-    yield* recordCopy(directory, opening);
-    const copy = yield* restore(
+    yield* Effect.uninterruptible(
+      Effect.tap(recordCopy(directory, opening), () =>
+        Effect.sync(() => opened.set(index, opening)),
+      ),
+    );
+    const copy = yield* (
       config.copy === undefined
         ? copyBuiltIn(root, builtIn)
-        : copyByCommand(root, named(config.copy.open, name)),
-    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(directory, opening))));
+        : copyByCommand(root, named(config.copy.open, name), index, taken)
+    ).pipe(
+      Effect.onError(() =>
+        Effect.andThen(
+          Effect.ignore(closeCopy(directory, opening)),
+          Effect.sync(() => opened.delete(index)),
+        ),
+      ),
+    );
     const entry = { ...opening, path: copy };
-    if (opening.path === undefined) yield* recordCopy(directory, entry);
-    return { copy, entry };
+    yield* Effect.uninterruptible(
+      Effect.andThen(
+        Effect.sync(() => opened.set(index, entry)),
+        opening.path === undefined ? recordCopy(directory, entry) : Effect.void,
+      ),
+    );
+    return copy;
   });
 
-export const withRepoCopy = <A, E, R>(
+export const withRepoCopies = <const S extends ReadonlyArray<number>, A, E, R>(
   config: RepoConfig,
   directory: string,
-  use: (copy: string) => Effect.Effect<A, E, R>,
+  { beside = [], indexes }: { readonly beside?: ReadonlyArray<string>; readonly indexes: S },
+  use: (copies: Arr.ReadonlyArray.With<S, string>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { copy, entry } = yield* openCopy(config, directory, restore);
-      const exit = yield* Effect.exit(restore(use(copy)));
-      const failure = yield* closeCopy(directory, entry);
-      if (failure === undefined) return yield* exit;
-      if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: failure });
-      yield* Console.error(`catchwire: ${failure}`);
+      const fs = yield* FileSystem.FileSystem;
+      const taken = yield* Effect.forEach(beside, (copy, at) =>
+        Effect.map(fs.realPath(copy), (real): Taken => ({ real, index: at + 1 })),
+      );
+      const opened = new Map<number, CopyEntry>();
+      const exit = yield* Effect.exit(
+        restore(
+          Effect.flatMap(
+            Effect.forEach(indexes, (index) => openCopy(config, directory, index, opened, taken), {
+              concurrency: "unbounded",
+              discard: false,
+            }),
+            use,
+          ),
+        ),
+      );
+      const failures = (yield* Effect.forEach(
+        opened.values(),
+        (entry) => closeCopy(directory, entry),
+        { concurrency: "unbounded" },
+      )).filter((failure) => failure !== undefined);
+      const last = failures.pop();
+      for (const failure of failures) yield* Console.error(`catchwire: ${failure}`);
+      if (last === undefined) return yield* exit;
+      if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: last });
+      yield* Console.error(`catchwire: ${last}`);
       return yield* exit;
     }),
   );

@@ -16,10 +16,15 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
 // --detach starts the process of "hang" in a process group of its own. --stubborn ignores SIGTERM.
 // --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
+// --cwds=<log> appends the harness's working directory to <log> when it starts.
+// A title "after <ms>ms: <title>" waits <ms> milliseconds, then answers as <title> does.
+// With --meet=<dir>, a title "meet <n>: <title>" leaves a mark in <dir> and waits until <n> requests
+// of its kind, baseline or mutant, have left one, then answers as <title> does; after 5 seconds it
+// exits with code 1. Only <n> requests in flight at once get past it.
 // A request without a title stands for a type checker: each "<file>:<line>" line of diagnostics.txt
 // is a diagnostic, reported with a reason of "diagnostic"; with none, the request passes.
 export const fakeHarness = `
-const { appendFileSync, readFileSync } = require("node:fs");
+const { appendFileSync, readdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
 const flags = process.argv.slice(2);
 const flagValue = (name) => flags.find((flag) => flag.startsWith(name + "="))?.slice(name.length + 1);
@@ -27,6 +32,21 @@ const pidFile = flagValue("--pid-file");
 const requestFile = flagValue("--requests");
 const watched = flagValue("--watch");
 const seen = flagValue("--seen");
+const cwds = flagValue("--cwds");
+const meetings = flagValue("--meet");
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const meet = (count, kind, id) => {
+  writeFileSync(meetings + "/" + kind + "-" + process.pid + "-" + id, "");
+  const marks = () => readdirSync(meetings).filter((mark) => mark.startsWith(kind + "-")).length;
+  for (let waited = 0; marks() < count; waited += 20) {
+    if (waited > 5000) {
+      process.stderr.write("met nobody\\n");
+      process.exit(1);
+    }
+    sleep(20);
+  }
+};
+if (cwds) appendFileSync(cwds, process.cwd() + "\\n");
 const record = (pid) => pidFile && appendFileSync(pidFile, pid + "\\n");
 record(process.pid);
 if (flags.includes("--exit-at-start")) {
@@ -46,7 +66,11 @@ const handle = (line) => {
   const { id, run } = JSON.parse(line);
   const mutated = run.changed.length > 0;
   const reply = (status, extra = {}) => console.log(JSON.stringify({ id, status, ms: 1, note: "ignored", ...extra }));
-  const title = run.title;
+  const delayed = /^after (\\d+)ms: (.*)$/s.exec(run.title ?? "");
+  if (delayed) sleep(Number(delayed[1]));
+  const meeting = /^meet (\\d+): (.*)$/s.exec(delayed ? delayed[2] : (run.title ?? ""));
+  if (meeting) meet(Number(meeting[1]), mutated ? "mutant" : "baseline", id);
+  const title = meeting ? meeting[2] : delayed ? delayed[2] : run.title;
   if (title === undefined) {
     const diagnostics = readFileSync("diagnostics.txt", "utf8")
       .split("\\n")
