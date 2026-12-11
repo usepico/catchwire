@@ -37,7 +37,7 @@ const handle = (line) => {
     process.stderr.write("first line\\nboom\\n");
     process.exit(1);
   }
-  if (mutated && title === "hang") return record(spawn("sleep", ["300"], { stdio: "ignore" }).pid);
+  if (mutated && title === "hang") return record(spawn("sleep", ["30"], { stdio: "ignore" }).pid);
   if (mutated && title === "garble") return console.log("not json");
   if (mutated && title === "wrong id") return reply("passed", { id: id + 1 });
   if (title === "absent") return reply("not-found");
