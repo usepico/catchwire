@@ -1,0 +1,122 @@
+[[mutant]]
+id = "each worker writes a mutant's files into its own copy"
+file = "packages/catchwire/src/mutant-run.ts"
+find = "[path.join(root, path.relative(files.root, file)), texts] as const"
+replace = "[file, texts] as const"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "prints the verdicts of --jobs 4 in catalog order, exactly as --jobs 1 prints them" }
+
+[[mutant]]
+id = "the verdicts of parallel workers come out in catalog order"
+file = "packages/catchwire/src/worker-pool.ts"
+find = "yield* Deferred.into(run(worker, slot.item), slot.result);"
+replace = "yield* Deferred.into(Effect.tap(run(worker, slot.item), (value) => inOrder(slot.item, value)), slot.result);"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "prints the verdicts of --jobs 4 in catalog order, exactly as --jobs 1 prints them" }
+
+[[mutant.also]]
+find = "Effect.tap(Deferred.await(result), (value) => inOrder(item, value)),"
+replace = "Deferred.await(result),"
+
+[[mutant]]
+id = "a run opens no more workers than it has mutants"
+file = "packages/catchwire/src/run-command.ts"
+find = "{ length: Math.min(options.jobs, selected.length) - 1 },"
+replace = "{ length: options.jobs - 1 },"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "opens no more workers than there are mutants" }
+
+[[mutant]]
+id = "--jobs defaults to half the CPUs"
+file = "packages/catchwire/src/run-command.ts"
+find = "Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))"
+replace = "1"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "defaults to half the CPUs, and at least one worker" }
+
+[[mutant]]
+id = "--jobs takes a positive integer"
+file = "packages/catchwire/src/run-command.ts"
+find = "(jobs) => jobs >= 1,"
+replace = "(jobs) => jobs >= 0,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "exits 2 on a --jobs that is not a positive integer" }
+
+[[mutant]]
+id = "Ctrl-C stops the harnesses of every worker"
+file = "packages/catchwire/src/run-workers.ts"
+find = "(scope, exit) => Scope.close(scope, exit),"
+replace = "() => Effect.void,"
+catcher = { test = "packages/catchwire/src/run-parallel.test.ts", title = "on SIGINT with every worker busy, stops each harness, removes each copy, and exits 130" }
+
+[[mutant]]
+id = "--json prints JSON Lines instead of text"
+file = "packages/catchwire/src/run-command.ts"
+find = "json ? jsonReporter(context) : humanReporter(context);"
+replace = "humanReporter(context);"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "a caught mutant's JSON object carries the reason it was caught"
+file = "packages/catchwire/src/json-report.ts"
+find = "? { reason: verdict.reason } : {}),"
+replace = "? {} : {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "a broken mutant's JSON object carries the end of the harness's stderr"
+file = "packages/catchwire/src/json-report.ts"
+find = "? { output: verdict.stderr } : {}),"
+replace = "? {} : {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts each outcome"
+file = "packages/catchwire/src/json-report.ts"
+find = 'caught: tally("caught"),'
+replace = 'caught: tally("survived"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts the catchers that fail on the unmutated source"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary([], { failing: failures.length }),"
+replace = "summary([], {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints the catchers that fail on the unmutated source, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts check's problems"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary([], { problems: problems.length }),"
+replace = "summary([], {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints check's problems, then the summary" }
+
+[[mutant]]
+id = "the JSON summary counts the lines harnesses wrote after their last reply"
+file = "packages/catchwire/src/json-report.ts"
+find = "summary(verdicts, { problems: unsolicited.length }),"
+replace = "summary(verdicts, {}),"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints a line a harness wrote after its last reply as a problem" }
+
+[[mutant]]
+id = "the JSON summary says when the working tree had uncommitted changes"
+file = "packages/catchwire/src/json-report.ts"
+find = "uncommitted: dirty,"
+replace = "uncommitted: false,"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed's JSON summary counts the source files that gained code and those with no mutant"
+file = "packages/catchwire/src/json-report.ts"
+find = "        ...changed,\n"
+replace = ""
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed --json prints each source file that gained code with no mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = 'yield* printJson({ catchwire: 1, kind: "unmutated", file: path });'
+replace = "yield* Effect.void;"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
+
+[[mutant]]
+id = "changed --json prints a summary when it runs no mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = "} else if (json) yield* reporter.finished([], []);"
+replace = "}"
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }

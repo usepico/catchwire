@@ -32,17 +32,19 @@ export const verdictOf = (catcher: Catcher, result: RunResult, testText: string)
   }
 };
 
-export const verdictText = (verdict: Verdict): string => {
+export const verdictDetail = (verdict: Verdict): string => {
   switch (verdict.kind) {
     case "caught":
-      return `caught (${verdict.reason})`;
+      return verdict.reason;
     case "survived":
-      return `survived (${verdict.why})`;
+    case "broken":
+      return verdict.why;
     case "empty":
       return verdict.status === "not-found"
-        ? "empty (no test matches the catcher's title)"
-        : "empty (the catcher's test is skipped)";
-    case "broken":
-      return `broken (${verdict.why})`;
+        ? "no test matches the catcher's title"
+        : "the catcher's test is skipped";
   }
 };
+
+export const verdictText = (verdict: Verdict): string =>
+  `${verdict.kind} (${verdictDetail(verdict)})`;

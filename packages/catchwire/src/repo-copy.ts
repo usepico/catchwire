@@ -1,3 +1,4 @@
+import type * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -109,41 +110,75 @@ const copyByCommand = (root: string, open: ReadonlyArray<string>) =>
 const openCopy = (
   config: RepoConfig,
   directory: string,
-  restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+  index: number,
+  opened: Map<number, CopyEntry>,
 ) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const root = path.resolve(".");
-    const name = `catchwire-${ownPid}-1`;
+    const name = `catchwire-${ownPid}-${index}`;
     const builtIn = path.join(directory, name);
     const opening: CopyEntry =
       config.copy === undefined
         ? { name, close: ["rm", "-rf", builtIn], cwd: root, path: builtIn }
         : { name, close: named(config.copy.close, name), cwd: root };
-    yield* recordCopy(directory, opening);
-    const copy = yield* restore(
+    yield* Effect.uninterruptible(
+      Effect.tap(recordCopy(directory, opening), () =>
+        Effect.sync(() => opened.set(index, opening)),
+      ),
+    );
+    const copy = yield* (
       config.copy === undefined
         ? copyBuiltIn(root, builtIn)
-        : copyByCommand(root, named(config.copy.open, name)),
-    ).pipe(Effect.onError(() => Effect.ignore(closeCopy(directory, opening))));
+        : copyByCommand(root, named(config.copy.open, name))
+    ).pipe(
+      Effect.onError(() =>
+        Effect.andThen(
+          Effect.ignore(closeCopy(directory, opening)),
+          Effect.sync(() => opened.delete(index)),
+        ),
+      ),
+    );
     const entry = { ...opening, path: copy };
-    if (opening.path === undefined) yield* recordCopy(directory, entry);
-    return { copy, entry };
+    yield* Effect.uninterruptible(
+      Effect.andThen(
+        Effect.sync(() => opened.set(index, entry)),
+        opening.path === undefined ? recordCopy(directory, entry) : Effect.void,
+      ),
+    );
+    return copy;
   });
 
-export const withRepoCopy = <A, E, R>(
+export const withRepoCopies = <const S extends ReadonlyArray<number>, A, E, R>(
   config: RepoConfig,
   directory: string,
-  use: (copy: string) => Effect.Effect<A, E, R>,
+  indexes: S,
+  use: (copies: Arr.ReadonlyArray.With<S, string>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { copy, entry } = yield* openCopy(config, directory, restore);
-      const exit = yield* Effect.exit(restore(use(copy)));
-      const failure = yield* closeCopy(directory, entry);
-      if (failure === undefined) return yield* exit;
-      if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: failure });
-      yield* Console.error(`catchwire: ${failure}`);
+      const opened = new Map<number, CopyEntry>();
+      const exit = yield* Effect.exit(
+        restore(
+          Effect.flatMap(
+            Effect.forEach(indexes, (index) => openCopy(config, directory, index, opened), {
+              concurrency: "unbounded",
+              discard: false,
+            }),
+            use,
+          ),
+        ),
+      );
+      const failures = (yield* Effect.forEach(
+        opened.values(),
+        (entry) => closeCopy(directory, entry),
+        { concurrency: "unbounded" },
+      )).filter((failure) => failure !== undefined);
+      const last = failures.pop();
+      for (const failure of failures) yield* Console.error(`catchwire: ${failure}`);
+      if (last === undefined) return yield* exit;
+      if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: last });
+      yield* Console.error(`catchwire: ${last}`);
       return yield* exit;
     }),
   );

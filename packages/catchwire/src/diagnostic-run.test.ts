@@ -225,6 +225,7 @@ replace = "checks/a.txt:3"
               "none\n",
               fakeConfig([`--requests=${requests}`]),
             ),
+            ["--jobs", "1"],
           );
           expect(code).toBe(0);
           const run = (test: string, changed: ReadonlyArray<string>) => ({

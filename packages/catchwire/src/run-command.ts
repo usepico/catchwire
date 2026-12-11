@@ -6,27 +6,16 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import { closeStaleCopies } from "./copy-ledger.ts";
 import { harnessesOf, harnessOf } from "./harness-choice.ts";
-import { harnessProcesses, type HarnessSpec } from "./harness-process.ts";
-import {
-  type Assigned,
-  type Baseline,
-  baselineRun,
-  catcherKey,
-  mutantVerdict,
-} from "./mutant-run.ts";
-import { catalogPaths, checkRepo, reportProblems } from "./repo-check.ts";
+import type { HarnessSpec } from "./harness-process.ts";
+import { jsonReporter } from "./json-report.ts";
+import { type Assigned, catcherKey } from "./mutant-run.ts";
+import { catalogPaths, checkRepo, ProblemsFound } from "./repo-check.ts";
 import { configFile, type RepoConfig, repoConfig } from "./repo-config.ts";
-import { copyDirectory, withRepoCopy } from "./repo-copy.ts";
-import {
-  baselineFailureLines,
-  baselineSummary,
-  runSummary,
-  unsolicitedLine,
-  verdictLines,
-} from "./run-report.ts";
+import { copyDirectory, withRepoCopies } from "./repo-copy.ts";
+import { humanReporter, type Reporter, type RunContext } from "./run-report.ts";
+import { runOnWorkers } from "./run-workers.ts";
 import {
   catalogFilter,
   parseShard,
@@ -36,13 +25,7 @@ import {
   shardOf,
 } from "./selection.ts";
 import type { LineOf } from "./toml-document.ts";
-import type { Verdict } from "./verdict.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
-
-export class RunFailed extends Schema.TaggedError<RunFailed, { readonly brand: unique symbol }>()(
-  "RunFailed",
-  {},
-) {}
 
 const defaultTimeoutSeconds = 120;
 
@@ -70,77 +53,76 @@ const runInCopy = (
   copy: string,
   config: RepoConfig,
   lineOf: LineOf,
-  options: {
-    readonly selects: (planned: Planned) => boolean;
-    readonly shard: Option.Option<Shard>;
-    readonly started: number;
-    readonly dirty: boolean;
-  },
+  directory: string,
+  options: RunOptions,
 ) =>
   Effect.gen(function* () {
     const checked = yield* checkRepo(copy, config, lineOf);
-    if (checked.problems.length > 0) return yield* reportProblems(checked);
+    if (checked.problems.length > 0) {
+      yield* options.reporter.problems(checked);
+      return yield* new ProblemsFound();
+    }
     const specs = harnessSpecs(config);
     const all = assigned(config, specs, plannedMutants(checked.catalogs).filter(options.selects));
     const selected = Option.match(options.shard, {
       onNone: () => all,
       onSome: (shard) => shardOf(all, catcherKey, shard),
     });
-    const harnesses = yield* harnessProcesses(copy, specs);
-
-    const baselines = new Map<string, Baseline>();
-    const failures: ReadonlyArray<string>[] = [];
-    for (const entry of selected) {
-      const key = catcherKey(entry);
-      if (baselines.has(key)) continue;
-      const baseline = yield* baselineRun(harnesses, entry);
-      baselines.set(key, baseline);
-      if (baseline.kind === "failed")
-        failures.push(
-          baselineFailureLines(entry.mutant.catcher, baseline.reason, baseline.diagnostic),
-        );
-    }
-    if (failures.length > 0) {
-      for (const line of failures.flat()) yield* Console.log(line);
-      yield* Console.log(baselineSummary(failures.length, options.dirty));
-      return yield* new RunFailed();
-    }
-
-    const verdicts: Verdict[] = [];
-    for (const entry of selected) {
-      const baseline = baselines.get(catcherKey(entry));
-      const verdict =
-        baseline?.kind === "empty" || baseline?.kind === "broken"
-          ? baseline
-          : yield* mutantVerdict(harnesses, entry, checked.files);
-      for (const line of verdictLines(entry, verdict)) yield* Console.log(line);
-      verdicts.push(verdict);
-    }
-    const unsolicited = yield* harnesses.close;
-    for (const line of unsolicited) yield* Console.log(unsolicitedLine(line));
-    yield* Console.log(
-      runSummary(verdicts, (yield* Clock.currentTimeMillis) - options.started, options.dirty),
+    const others = Array.from(
+      { length: Math.min(options.jobs, selected.length) - 1 },
+      (_, index) => index + 2,
     );
-    if (unsolicited.length > 0 || verdicts.some(({ kind }) => kind !== "caught"))
-      return yield* new RunFailed();
-  }).pipe(Effect.scoped);
+    yield* withRepoCopies(config, directory, others, (copies) =>
+      runOnWorkers([copy, ...copies], specs, selected, checked.files, options.reporter),
+    );
+  });
 
-export const runMutants = (
-  config: RepoConfig,
-  lineOf: LineOf,
-  options: Parameters<typeof runInCopy>[3],
-) =>
+interface RunOptions {
+  readonly selects: (planned: Planned) => boolean;
+  readonly shard: Option.Option<Shard>;
+  readonly jobs: number;
+  readonly reporter: Reporter;
+}
+
+export const runMutants = (config: RepoConfig, lineOf: LineOf, options: RunOptions) =>
   Effect.gen(function* () {
     const directory = yield* copyDirectory;
     yield* closeStaleCopies(directory).pipe(
       Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
     );
-    yield* withRepoCopy(config, directory, (copy) => runInCopy(copy, config, lineOf, options));
+    yield* withRepoCopies(config, directory, [1], ([copy]) =>
+      runInCopy(copy, config, lineOf, directory, options),
+    );
   });
+
+export const reporterOf = (json: boolean, context: RunContext): Reporter =>
+  json ? jsonReporter(context) : humanReporter(context);
+
+export const defaultJobs = Math.max(1, Math.floor(navigator.hardwareConcurrency / 2));
+
+export const jobsFlag = Flag.Int("jobs").pipe(
+  Flag.withDescription(
+    `Run the mutants on <n> workers at once, each with its own copy of the repo and its own harnesses (default: half the CPUs, here ${defaultJobs}).`,
+  ),
+  Flag.filter(
+    (jobs) => jobs >= 1,
+    () => "a positive integer, such as 4",
+  ),
+  Flag.withDefault(defaultJobs),
+);
+
+export const jsonFlag = Flag.Boolean("json").pipe(
+  Flag.withDescription(
+    "Print JSON Lines on stdout: one object per mutant in catalog order, then a summary object.",
+  ),
+  Flag.withDefault(false),
+);
 
 const run = (options: {
   readonly paths: ReadonlyArray<string>;
   readonly shard: Option.Option<Shard>;
+  readonly jobs: number;
+  readonly json: boolean;
 }) =>
   Effect.gen(function* () {
     const started = yield* Clock.currentTimeMillis;
@@ -151,11 +133,12 @@ const run = (options: {
     );
     if (Result.isFailure(selects)) return yield* selects.failure;
     const inCatalogs = selects.success;
+    const context = { started, dirty: yield* hasUncommittedChanges, jobs: options.jobs };
     yield* runMutants(config, lineOf, {
       selects: ({ catalog }) => inCatalogs(catalog),
       shard: options.shard,
-      started,
-      dirty: yield* hasUncommittedChanges,
+      jobs: options.jobs,
+      reporter: reporterOf(options.json, context),
     });
   });
 
@@ -176,6 +159,8 @@ export const runCommand = Command.make(
       ),
       Flag.optional,
     ),
+    jobs: jobsFlag,
+    json: jsonFlag,
   },
   run,
 ).pipe(

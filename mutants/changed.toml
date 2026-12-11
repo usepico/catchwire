@@ -165,8 +165,8 @@ catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "runs
 [[mutant]]
 id = "changed reports the catalog problems before it decides there is nothing to check"
 file = "packages/catchwire/src/changed-command.ts"
-find = "if (checked.problems.length > 0) return yield* reportProblems(checked);"
-replace = ""
+find = "if (checked.problems.length > 0) {"
+replace = "if (checked.problems.length < 0) {"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "prints the catalog problems as check does and exits 1, with nothing else to check" }
 
 [[mutant]]

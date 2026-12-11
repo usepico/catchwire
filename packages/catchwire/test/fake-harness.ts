@@ -16,6 +16,8 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
 // --detach starts the process of "hang" in a process group of its own. --stubborn ignores SIGTERM.
 // --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
+// --cwds=<log> appends the harness's working directory to <log> when it starts.
+// A title "after <ms>ms: <title>" waits <ms> milliseconds, then answers as <title> does.
 // A request without a title stands for a type checker: each "<file>:<line>" line of diagnostics.txt
 // is a diagnostic, reported with a reason of "diagnostic"; with none, the request passes.
 export const fakeHarness = `
@@ -27,6 +29,8 @@ const pidFile = flagValue("--pid-file");
 const requestFile = flagValue("--requests");
 const watched = flagValue("--watch");
 const seen = flagValue("--seen");
+const cwds = flagValue("--cwds");
+if (cwds) appendFileSync(cwds, process.cwd() + "\\n");
 const record = (pid) => pidFile && appendFileSync(pidFile, pid + "\\n");
 record(process.pid);
 if (flags.includes("--exit-at-start")) {
@@ -46,7 +50,9 @@ const handle = (line) => {
   const { id, run } = JSON.parse(line);
   const mutated = run.changed.length > 0;
   const reply = (status, extra = {}) => console.log(JSON.stringify({ id, status, ms: 1, note: "ignored", ...extra }));
-  const title = run.title;
+  const delayed = /^after (\\d+)ms: (.*)$/s.exec(run.title ?? "");
+  if (delayed) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(delayed[1]));
+  const title = delayed ? delayed[2] : run.title;
   if (title === undefined) {
     const diagnostics = readFileSync("diagnostics.txt", "utf8")
       .split("\\n")

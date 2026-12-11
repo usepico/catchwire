@@ -1,10 +1,37 @@
 import type { Diagnostic, FailureReason } from "@usepico/catchwire-protocol";
+import * as Clock from "effect/Clock";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
 import { diagnosticText } from "./diagnostic-catcher.ts";
 import type { Unsolicited } from "./harness-process.ts";
-import type { Catcher } from "./mutant.ts";
+import type { Assigned } from "./mutant-run.ts";
 import { place, quoted, shownPath } from "./problem.ts";
+import { type Checked, printProblems } from "./repo-check.ts";
 import type { Planned } from "./selection.ts";
 import { type Verdict, verdictKinds, verdictText } from "./verdict.ts";
+
+export interface BaselineFailure {
+  readonly entry: Assigned;
+  readonly reason: FailureReason;
+  readonly diagnostic: Diagnostic | undefined;
+}
+
+export interface RunContext {
+  readonly started: number;
+  readonly dirty: boolean;
+  readonly jobs: number;
+  readonly changed?: { readonly gained: number; readonly unmutated: number };
+}
+
+export interface Reporter {
+  readonly problems: (checked: Checked) => Effect.Effect<void>;
+  readonly baselineFailures: (failures: ReadonlyArray<BaselineFailure>) => Effect.Effect<void>;
+  readonly mutant: (entry: Assigned, verdict: Verdict, ms: number) => Effect.Effect<void>;
+  readonly finished: (
+    verdicts: ReadonlyArray<Verdict>,
+    unsolicited: ReadonlyArray<Unsolicited>,
+  ) => Effect.Effect<void>;
+}
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -22,31 +49,49 @@ export const verdictLines = ({ mutant, catalog, line }: Planned, verdict: Verdic
   ...(verdict.kind === "broken" ? verdict.stderr.map((stderr) => `  ${stderr}`) : []),
 ];
 
-export const unsolicitedLine = ({ harness, line, more }: Unsolicited): string =>
+export const unsolicitedText = ({ line, more }: Unsolicited): string =>
   more === 0
-    ? `harness ${quoted(harness)} wrote a line that answers no request: ${line}`
-    : `harness ${quoted(harness)} wrote ${more + 1} lines that answer no request, the first: ${line}`;
+    ? `wrote a line that answers no request: ${line}`
+    : `wrote ${more + 1} lines that answer no request, the first: ${line}`;
 
-export const baselineFailureLines = (
-  catcher: Catcher,
-  reason: FailureReason,
-  diagnostic: Diagnostic | undefined,
-): ReadonlyArray<string> => [
+const baselineFailureLines = ({
+  entry: {
+    mutant: { catcher },
+  },
+  reason,
+  diagnostic,
+}: BaselineFailure): ReadonlyArray<string> => [
   `${shownPath(catcher.test)}${"title" in catcher ? `: ${quoted(catcher.title)}` : ""}: fails on the unmutated source (${reason})`,
   ...(diagnostic === undefined ? [] : [`  ${diagnosticText(diagnostic)}`]),
 ];
 
-export const baselineSummary = (failures: number, dirty: boolean): string =>
+const baselineSummary = (failures: number, dirty: boolean): string =>
   `${count(failures, "catcher")} ${failures === 1 ? "fails" : "fail"} on the unmutated source, so catchwire applied no mutant${dirtyNote(dirty)}`;
 
-export const runSummary = (
-  verdicts: ReadonlyArray<Verdict>,
-  ms: number,
-  dirty: boolean,
-): string => {
+const runSummary = (verdicts: ReadonlyArray<Verdict>, ms: number, dirty: boolean): string => {
   const counts = verdictKinds
     .map((kind) => ({ kind, n: verdicts.filter((verdict) => verdict.kind === kind).length }))
     .filter(({ n }) => n > 0)
     .map(({ kind, n }) => `${n} ${kind}`);
   return `${count(verdicts.length, "mutant")} tested in ${duration(ms)}${counts.length === 0 ? "" : `: ${counts.join(", ")}`}${dirtyNote(dirty)}`;
 };
+
+const printAll = (lines: ReadonlyArray<string>) =>
+  Effect.forEach(lines, (line) => Console.log(line), { discard: true });
+
+export const humanReporter = ({ started, dirty }: RunContext): Reporter => ({
+  problems: printProblems,
+  baselineFailures: (failures) =>
+    Effect.andThen(
+      printAll(failures.flatMap(baselineFailureLines)),
+      Console.log(baselineSummary(failures.length, dirty)),
+    ),
+  mutant: (entry, verdict) => printAll(verdictLines(entry, verdict)),
+  finished: (verdicts, unsolicited) =>
+    Effect.gen(function* () {
+      yield* printAll(
+        unsolicited.map((extra) => `harness ${quoted(extra.harness)} ${unsolicitedText(extra)}`),
+      );
+      yield* Console.log(runSummary(verdicts, (yield* Clock.currentTimeMillis) - started, dirty));
+    }),
+});

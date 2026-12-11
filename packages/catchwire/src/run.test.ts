@@ -90,6 +90,7 @@ describe("catchwire run: verdicts", () => {
               ],
               fakeConfig([`--requests=${requests}`]),
             ),
+            ["--jobs", "1"],
           );
           expect(code).toBe(0);
           const run = (changed: ReadonlyArray<string>) => ({
@@ -244,6 +245,7 @@ describe("catchwire run: harness protocol", () => {
             fakeMutant("the harness replies in JSON", { title: "garble" }),
             fakeMutant("the harness echoes the id", { title: "wrong id" }),
           ]),
+          ["--jobs", "1"],
         );
         expect(timeless(result.stdout)).toBe(
           [
@@ -263,6 +265,7 @@ describe("catchwire run: harness protocol", () => {
             fakeMutant("the harness answers once", { title: "extra line" }),
             fakeMutant("the value is one", { title: "expect 1" }),
           ]),
+          ["--jobs", "1"],
         );
         expect({ ...between, stdout: timeless(between.stdout) }).toMatchObject({
           code: 1,

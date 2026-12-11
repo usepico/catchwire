@@ -1,8 +1,8 @@
 [[mutant]]
 id = "a run removes its copy"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'const failure = yield* closeCopy(directory, entry);'
-replace = 'const failure: string | undefined = undefined;'
+find = '(entry) => closeCopy(directory, entry),'
+replace = '() => Effect.succeed(undefined),'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs the mutants in a copy, leaves the tree byte-identical, and removes the copy" }
 
 [[mutant]]
@@ -64,7 +64,7 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the
 [[mutant]]
 id = "a run that cannot close its copy does not exit 0"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: failure });'
+find = 'if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: last });'
 replace = 'if (Exit.isSuccess(exit)) return yield* exit;'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the ledger entry of a copy it could not close, and closes it on the next run" }
 
@@ -92,8 +92,8 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a
 [[mutant]]
 id = "a run records the path its [copy] open command printed"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'if (opening.path === undefined) yield* recordCopy(directory, entry);'
-replace = ''
+find = 'opening.path === undefined ? recordCopy(directory, entry) : Effect.void,'
+replace = 'Effect.void,'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "finishes the cleanup of a run killed while it closed a stale copy, without closing twice" }
 
 [[mutant]]
@@ -141,6 +141,11 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes th
 [[mutant]]
 id = "Ctrl-C stops the [copy] open command"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'const copy = yield* restore('
-replace = 'const copy = yield* ('
+find = '''
+    ).pipe(
+      Effect.onError(() =>'''
+replace = '''
+    ).pipe(
+      Effect.uninterruptible,
+      Effect.onError(() =>'''
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "on SIGINT while the [copy] open command runs, stops it and exits" }
