@@ -42,13 +42,13 @@ const harnessSpecs = (config: RepoConfig): ReadonlyMap<string, HarnessSpec> =>
 
 const assigned = (
   config: RepoConfig,
+  specs: ReadonlyMap<string, HarnessSpec>,
   planned: ReturnType<typeof plannedMutants>,
 ): ReadonlyArray<Assigned> => {
   const harnesses = harnessesOf(config);
   return planned.map((entry) => {
     const harness = harnessOf(entry.mutant.catcher, harnesses) ?? "";
-    const timeout = config.harness[harness]?.timeout ?? defaultTimeoutSeconds;
-    return { ...entry, harness, timeoutMs: timeout * 1000 };
+    return { ...entry, harness, timeoutMs: specs.get(harness)?.timeoutMs ?? 0 };
   });
 };
 
@@ -71,15 +71,17 @@ const run = (options: {
     const copy = yield* repoCopy(config);
     const checked = yield* checkRepo(copy, config, lineOf);
     if (checked.problems.length > 0) return yield* reportProblems(checked);
+    const specs = harnessSpecs(config);
     const all = assigned(
       config,
+      specs,
       plannedMutants(checked.catalogs).filter(({ catalog }) => selects.success(catalog)),
     );
     const selected = Option.match(options.shard, {
       onNone: () => all,
       onSome: (shard) => shardOf(all, catcherKey, shard),
     });
-    const harnesses = yield* harnessProcesses(copy, harnessSpecs(config));
+    const harnesses = yield* harnessProcesses(copy, specs);
 
     const baselines = new Map<string, Verdict>();
     const failures: string[] = [];
