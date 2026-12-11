@@ -6,10 +6,10 @@ replace = '() => Effect.succeed(undefined),'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs the mutants in a copy, leaves the tree byte-identical, and removes the copy" }
 
 [[mutant]]
-id = "a run checks and mutates the copy, not the working tree"
-file = "packages/catchwire/src/run-command.ts"
-find = 'const checked = yield* checkRepo(copy, config, lineOf);'
-replace = 'const checked = yield* checkRepo(".", config, lineOf);'
+id = "a run mutates the copy, not the working tree"
+file = "packages/catchwire/src/mutant-run.ts"
+find = 'path.join(root, path.relative(files.root, file))'
+replace = 'path.join(".", path.relative(files.root, file))'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "leaves the working tree unmutated while the harness runs a mutant" }
 
 [[mutant]]
