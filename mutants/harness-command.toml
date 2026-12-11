@@ -183,15 +183,17 @@ catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title 
 [[mutant]]
 id = "catchwire-command nextest runs only the package that holds the catcher's file"
 file = "packages/harness-command/src/nextest-preset.ts"
-find = 'return manifest;'
-replace = 'return path.resolve("Cargo.toml");'
+find = '''
+      "--package",
+      name,'''
+replace = ''
 catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs only the tests of the package whose directory holds the catcher's file" }
 
 [[mutant]]
 id = "catchwire-command nextest skips a Cargo.toml without a [package] table"
 file = "packages/harness-command/src/nextest-preset.ts"
-find = 'Result.getOrUndefined(Toml.parse(text.value))?.package'
-replace = 'Result.getOrUndefined(Toml.parse(text.value))'
+find = 'Option.flatMap(decodePackage),'
+replace = 'Option.map(() => ({ package: { name: "a" } })),'
 catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs only the tests of the package whose directory holds the catcher's file" }
 
 [[mutant]]
@@ -199,7 +201,14 @@ id = "catchwire-command nextest exits when nextest fails with no failed test"
 file = "packages/harness-command/src/nextest-preset.ts"
 find = 'if (code !== 0)'
 replace = 'if (code < 0)'
-catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "exits 1 and says why when the crate does not compile" }
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command nextest exits when nextest writes no JUnit report"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = 'if (xml._tag === "None")'
+replace = 'if (xml._tag === "None" && code !== 0)'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }
 
 [[mutant]]
 id = "catchwire-command starts nextest with the launcher after --"

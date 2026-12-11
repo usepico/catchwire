@@ -2,6 +2,7 @@ import type { FailureReason, RunRequest } from "@usepico/catchwire-protocol";
 import * as Effect from "effect/Effect";
 import * as Toml from "effect/encoding/Toml";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -23,15 +24,25 @@ const reasonOf = ({ type, text }: Failure): FailureReason =>
       ? "assertion"
       : "thrown";
 
-const packageManifest = (test: string) =>
+const decodePackage = Schema.decodeUnknownOption(
+  Schema.Struct({ package: Schema.Struct({ name: Schema.String }) }),
+);
+
+const packageName = (manifest: string): Option.Option<string> =>
+  Result.getSuccess(Toml.parse(manifest)).pipe(
+    Option.flatMap(decodePackage),
+    Option.map(({ package: { name } }) => name),
+  );
+
+const owningPackage = (test: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     for (let dir = path.dirname(test); ; dir = path.dirname(dir)) {
       const manifest = path.resolve(dir, "Cargo.toml");
       const text = yield* fs.readFileString(manifest).pipe(Effect.option);
-      if (text._tag === "Some" && Result.getOrUndefined(Toml.parse(text.value))?.package)
-        return manifest;
+      const name = Option.getOrUndefined(text.pipe(Option.flatMap(packageName)));
+      if (name !== undefined) return { manifest, name };
       if (dir === path.dirname(dir))
         return yield* new CannotRun({
           message: `could not find a \`Cargo.toml\` with a \`[package]\` table in \`${path.dirname(test)}\` or any parent directory`,
@@ -39,8 +50,8 @@ const packageManifest = (test: string) =>
     }
   });
 
-const outcomeOf = (xml: string | undefined, code: number, output: string): Outcome | CannotRun => {
-  const cases = xml === undefined ? [] : testCases(xml);
+const outcomeOf = (xml: string, code: number, output: string): Outcome | CannotRun => {
+  const cases = testCases(xml);
   const failure = cases.find(({ failure }) => failure !== undefined)?.failure;
   if (failure !== undefined) return { status: "failed", reason: reasonOf(failure) };
   if (code !== 0)
@@ -54,7 +65,7 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const manifest = yield* packageManifest(run.test);
+    const { manifest, name } = yield* owningPackage(run.test);
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-command-" });
     const report = path.join(dir, "junit.xml");
     const toolConfig = path.join(dir, "nextest.toml");
@@ -65,6 +76,8 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
     const { code, output } = yield* runTestCommand(launcher, [
       "--manifest-path",
       manifest,
+      "--package",
+      name,
       "--tool-config-file",
       `catchwire:${toolConfig}`,
       "--profile",
@@ -74,7 +87,11 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
       `test(~${literalMatcher(run.title)})`,
     ]);
     const xml = yield* fs.readFileString(report).pipe(Effect.option);
-    const outcome = outcomeOf(xml._tag === "Some" ? xml.value : undefined, code, output);
+    if (xml._tag === "None")
+      return yield* new CannotRun({
+        message: `nextest exited with code ${code} and wrote no JUnit report: ${outputTail(output)}`,
+      });
+    const outcome = outcomeOf(xml.value, code, output);
     return outcome instanceof CannotRun ? yield* outcome : outcome;
   }).pipe(
     Effect.scoped,

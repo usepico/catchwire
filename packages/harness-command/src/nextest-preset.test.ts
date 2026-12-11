@@ -180,6 +180,20 @@ mod tests {
             replies: [{ id: 1, status: "failed", reason: "assertion" }],
             code: 0,
           });
+          const rooted = yield* exampleRepo({
+            "Cargo.toml": `${manifest("root")}
+[workspace]
+members = ["member"]
+default-members = [".", "member"]
+`,
+            "src/lib.rs": adds("assert_eq!(1 + 1, 2);"),
+            "member/Cargo.toml": manifest("member"),
+            "member/src/lib.rs": adds("assert_eq!(1 + 1, 3);"),
+          });
+          expect(yield* ask(rooted, ["adds"])).toMatchObject({
+            replies: [{ id: 1, status: "passed" }],
+            code: 0,
+          });
           const outside = yield* ask(root, ["adds"], undefined, "tests/adds.rs");
           expect(outside).toMatchObject({ replies: [undefined], code: 1 });
           expect(outside.stderr).toBe(
@@ -200,7 +214,7 @@ mod tests {
           const result = yield* ask(root, ["adds"]);
           expect(result).toMatchObject({ replies: [undefined], code: 1 });
           expect(result.stderr).toMatch(
-            /^catchwire-command: nextest exited with code 101 and no failed test: [^]*could not compile `example`/u,
+            /^catchwire-command: nextest exited with code 101 and wrote no JUnit report: [^]*could not compile `example`/u,
           );
         }),
       timeoutForCargoRuns,
@@ -220,7 +234,21 @@ mod tests {
           const failing = yield* ask(root, ["adds"], ["nextest", "--", "false"]);
           expect(failing).toMatchObject({ replies: [undefined], code: 1 });
           expect(failing.stderr).toBe(
-            "catchwire-command: nextest exited with code 1 and no failed test: \n",
+            "catchwire-command: nextest exited with code 1 and wrote no JUnit report: \n",
+          );
+          const exited = yield* ask(
+            root,
+            ["adds"],
+            ["nextest", "--", "sh", "-c", 'cargo nextest run "$@"; exit 3', "sh"],
+          );
+          expect(exited).toMatchObject({ replies: [undefined], code: 1 });
+          expect(exited.stderr).toMatch(
+            /^catchwire-command: nextest exited with code 3 and no failed test: [^]*1 test run: 1 passed/u,
+          );
+          const silent = yield* ask(root, ["adds"], ["nextest", "--", "true"]);
+          expect(silent).toMatchObject({ replies: [undefined], code: 1 });
+          expect(silent.stderr).toBe(
+            "catchwire-command: nextest exited with code 0 and wrote no JUnit report: \n",
           );
         }),
       timeoutForCargoRuns,
