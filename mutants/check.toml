@@ -8,8 +8,8 @@ catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "fails a mu
 [[mutant]]
 id = "a catcher whose test does not exist is a problem"
 file = "packages/catchwire/src/check.ts"
-find = 'return state === "exists"'
-replace = "return state !== undefined"
+find = 'typeof state === "object"'
+replace = 'typeof state === "object" && false'
 catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "fails a catcher whose test does not exist, and names the path" }
 
 [[mutant]]
@@ -114,15 +114,19 @@ catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "names a mu
 [[mutant]]
 id = "an absolute path in a catalog is a problem"
 file = "packages/catchwire/src/repo-path.ts"
-find = 'path.startsWith("/")'
-replace = 'path.startsWith("//")'
+find = '''
+const absolute = (path: string): string | undefined =>
+  path.startsWith("/")'''
+replace = '''
+const absolute = (path: string): string | undefined =>
+  path.startsWith("//")'''
 catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an absolute edit path" }
 
 [[mutant]]
 id = "a path whose .. segments climb above the root is a problem"
 file = "packages/catchwire/src/repo-path.ts"
-find = "else if (kept.pop() === undefined) return undefined;"
-replace = "else kept.pop();"
+find = "(isOutsideRoot(normalizedPath(path)) ?"
+replace = "(false ?"
 catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an also path that leaves the repo root" }
 
 [[mutant]]
@@ -283,7 +287,7 @@ catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "treats a
 [[mutant]]
 id = "a path with . and .. segments inside the repo reads as the plain path"
 file = "packages/catchwire/src/repo-path.ts"
-find = 'decode: SchemaGetter.transform((path: string) => (segments(path) ?? []).join("/") || "."),'
+find = 'decode: SchemaGetter.transform(normalizedPath),'
 replace = "decode: SchemaGetter.transform((path: string) => path),"
 catcher = { test = "packages/catchwire/src/edit-plan.test.ts", title = "treats ./src/add.ts and src/add.ts as one file when it orders edits" }
 
@@ -308,7 +312,12 @@ catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "tak
 [[mutant]]
 id = "a catcher test that exists but cannot be read is not a problem"
 file = "packages/catchwire/src/files.ts"
-find = 'return (yield* notAFile(path)) ?? "exists";'
-replace = '''const read = yield* fileText(path);
-    return "problem" in read ? read : "exists";'''
+find = '''
+    if ("problem" in resolved) return resolved;
+    return yield* fs.stat(path).pipe('''
+replace = '''
+    if ("problem" in resolved) return resolved;
+    const read = yield* fileText(path);
+    if ("problem" in read) return read;
+    return yield* fs.stat(path).pipe('''
 catcher = { test = "packages/catchwire/src/harness-choice.test.ts", title = "accepts a catcher test that exists but cannot be read" }
