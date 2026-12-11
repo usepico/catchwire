@@ -118,7 +118,7 @@ const openCopy = (
     const builtIn = path.join(directory, name);
     const opening: CopyEntry =
       config.copy === undefined
-        ? { name, close: ["rm", "-rf", builtIn], cwd: directory, path: builtIn }
+        ? { name, close: ["rm", "-rf", builtIn], cwd: root, path: builtIn }
         : { name, close: named(config.copy.close, name), cwd: root };
     yield* recordCopy(directory, opening);
     const copy = yield* restore(

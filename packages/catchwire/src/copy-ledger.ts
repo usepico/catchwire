@@ -37,8 +37,14 @@ export const recordCopy = (directory: string, entry: CopyEntry) =>
     yield* fs.rename(`${file}.tmp`, file);
   });
 
-const closeFailure = (entry: CopyEntry) =>
-  commandOutput(entry.close, entry.cwd).pipe(
+const closeFailure = (directory: string, entry: CopyEntry) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = (yield* fs.exists(entry.cwd).pipe(Effect.orElseSucceed(() => true)))
+      ? entry.cwd
+      : directory;
+    return yield* commandOutput(entry.close, cwd);
+  }).pipe(
     Effect.map(({ code, stderr }) =>
       code === 0
         ? undefined
@@ -55,17 +61,17 @@ const isGone = ({ path }: CopyEntry) =>
     return path !== undefined && !(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => true)));
   });
 
-const closeEntry = (entry: CopyEntry) =>
+const closeEntry = (directory: string, entry: CopyEntry) =>
   Effect.gen(function* () {
     if (yield* isGone(entry)) return undefined;
-    const failure = yield* closeFailure(entry);
+    const failure = yield* closeFailure(directory, entry);
     return failure !== undefined && (yield* isGone(entry)) ? undefined : failure;
   });
 
 export const closeCopy = (directory: string, entry: CopyEntry) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const failure = yield* closeEntry(entry);
+    const failure = yield* closeEntry(directory, entry);
     if (failure === undefined || entry.path === undefined)
       yield* fs.remove(yield* entryFile(directory, entry.name), { force: true });
     return failure;
@@ -88,7 +94,7 @@ const closeStale = (directory: string, name: string, entryName: string) =>
     if (claimed._tag === "None") return;
     const entry = yield* fs.readFileString(claim).pipe(Effect.flatMap(decodeEntry), Effect.option);
     if (entry._tag === "None") return yield* fs.remove(claim, { force: true });
-    const failure = yield* closeEntry(entry.value);
+    const failure = yield* closeEntry(directory, entry.value);
     if (failure !== undefined) yield* Console.error(`catchwire: ${failure}`);
     if (failure === undefined || entry.value.path === undefined)
       return yield* fs.remove(claim, { force: true });

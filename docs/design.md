@@ -291,8 +291,7 @@ use`, worded like ssh's `bad ownership or modes for directory`.
 
 - Without `[copy]`, catchwire copies the repo into `$TMPDIR/catchwire-<uid>/catchwire-<pid>-<n>`:
   first with `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones
-  them on btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`, run in the
-  copy directory, so a working tree removed after a killed run does not block the cleanup.
+  them on btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`.
 - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
   path, then runs `close` in the repo root to remove it. Ctrl-C stops a running `open`, and the run
   then closes whatever it opened. A path that is empty, is not a directory,
@@ -306,7 +305,9 @@ A run that is killed cannot close its copy, so each run records its copies in a 
 `$TMPDIR/catchwire-<uid>/<name>.json`, one file per open copy, written to a temporary file and
 renamed into place. The entry is named after the copy, so it carries the run's pid. It holds the
 close command with the directory to run it in, and the copy's path: the built-in copy's path from
-the start, and the path `open` printed once it returns. Before it opens its own copy, a run closes
+the start, and the path `open` printed once it returns. A run closes a copy in the repo root it was
+opened from, or in `$TMPDIR/catchwire-<uid>` when that root no longer exists, so a working tree
+removed after a killed run does not block the cleanup. Before it opens its own copy, a run closes
 the copy of every entry whose pid `ps` no longer finds; it never touches an entry of a live run. To
 close a dead run's copy, a run first claims the entry by renaming it to `<name>.json.closing-<pid>`
 with its own pid, so of two runs that start together only one closes it. A claim whose pid is dead

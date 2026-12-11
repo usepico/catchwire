@@ -132,11 +132,11 @@ replace = '(yield* fs.realPath(directory)) !== "";'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a copy directory that someone else could write, or a symlink in its place" }
 
 [[mutant]]
-id = "the built-in copy is closed from the copy directory, so a removed working tree does not block it"
-file = "packages/catchwire/src/repo-copy.ts"
-find = 'cwd: directory, path: builtIn'
-replace = 'cwd: root, path: builtIn'
-catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes the copy of a killed run whose working tree is gone" }
+id = "a copy whose working tree is gone is closed from the copy directory"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = '      : directory;'
+replace = '      : entry.cwd;'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes the copy of a killed run whose working tree is gone, with or without [copy]" }
 
 [[mutant]]
 id = "Ctrl-C stops the [copy] open command"
