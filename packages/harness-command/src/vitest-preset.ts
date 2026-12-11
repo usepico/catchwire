@@ -23,6 +23,18 @@ const reasonOf = (type: string): FailureReason =>
 
 const tail = (output: string): string => output.trim().split("\n").slice(-20).join("\n");
 
+const keptOutput = 64 * 1024;
+
+// vitest's file filter matches every path that starts with the requested one, so a run of
+// src/add.test.ts reports the tests of src/add.test.tsx too.
+const ofOtherFile = (requested: string, classname: string): boolean => {
+  const parts = requested.split("/");
+  return parts.some((_, index) => {
+    const end = parts.slice(index).join("/");
+    return classname !== end && classname.startsWith(end);
+  });
+};
+
 // vitest reports a test file that fails to load as its only testcase, named after the file and
 // timed 0. A failing hook gets a testcase named after its suite too, after the tests it skipped.
 const loadErrorOf = (cases: ReadonlyArray<TestCase>): Failure | undefined => {
@@ -37,7 +49,12 @@ const loadErrorOf = (cases: ReadonlyArray<TestCase>): Failure | undefined => {
 
 export const outcomeOf = (
   cases: ReadonlyArray<TestCase>,
-  run: { readonly title: string; readonly code: number; readonly output: string },
+  run: {
+    readonly title: string;
+    readonly code: number;
+    readonly output: string;
+    readonly failedElsewhere: boolean;
+  },
 ): Outcome | CannotRun => {
   const loadError = loadErrorOf(cases);
   const failure =
@@ -46,7 +63,7 @@ export const outcomeOf = (
       : undefined;
   if (failure !== undefined) return { status: "failed", reason: reasonOf(failure.type) };
   // vitest exits 0 when the title matches no test, so only the report tells passed from not run.
-  if (run.code !== 0)
+  if (loadError !== undefined || (run.code !== 0 && !run.failedElsewhere))
     return new CannotRun({
       message: `vitest exited with code ${run.code} and no failed test: ${loadError === undefined ? tail(run.output) : `${loadError.type}: ${loadError.message}`}`,
     });
@@ -84,7 +101,15 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
       ),
     );
     const [output, code] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
+      [
+        Stream.decodeText(handle.all).pipe(
+          Stream.runFold(
+            () => "",
+            (kept, chunk: string) => (kept + chunk).slice(-keptOutput),
+          ),
+        ),
+        handle.exitCode,
+      ],
       { concurrency: 2 },
     ).pipe(Effect.onInterrupt(() => killTree(handle)));
     const xml = yield* fs.readFileString(report).pipe(Effect.option);
@@ -92,7 +117,13 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
       return yield* new CannotRun({
         message: `vitest exited with code ${code} and wrote no JUnit report: ${tail(output)}`,
       });
-    const outcome = outcomeOf(testCases(xml.value), { title: run.title, code, output });
+    const requested = path.join(cwd, run.test);
+    const all = testCases(xml.value);
+    const cases = all.filter(({ classname }) => !ofOtherFile(requested, classname));
+    const failedElsewhere = all.some(
+      ({ classname, failure }) => failure !== undefined && ofOtherFile(requested, classname),
+    );
+    const outcome = outcomeOf(cases, { title: run.title, code, output, failedElsewhere });
     return outcome instanceof CannotRun ? yield* outcome : outcome;
   }).pipe(
     Effect.scoped,

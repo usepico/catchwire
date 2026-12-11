@@ -170,6 +170,46 @@ test("src/alone.test.ts", () => expect(1).toBe(2));
     );
 
     it.effect(
+      "reports the requested test file, not a file whose path extends its name",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/add.test.ts": `import { expect, test } from "vitest";
+
+test("adds", () => expect(1 + 1).toBe(2));
+`,
+            "src/add.test.tsx": `import { expect, test } from "vitest";
+
+test("adds", () => expect(1 + 1).toBe(3));
+`,
+          });
+          const result = yield* ask(root, ["adds"], undefined, "src/add.test.ts");
+          expect(result).toMatchObject({ replies: [{ id: 1, status: "passed" }], code: 0 });
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "replies to a run whose JUnit report ends in a bare <",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/math.test.ts": tests,
+            "launcher.cjs": `const report = process.argv.find((arg) => arg.startsWith("--outputFile.junit="));
+require("node:fs").writeFileSync(report.slice("--outputFile.junit=".length), "<testsuite></testsuite><");
+`,
+          });
+          const result = yield* ask(
+            root,
+            ["adds two numbers"],
+            ["vitest", "--", "bun", "launcher.cjs"],
+          );
+          expect(result).toMatchObject({ replies: [{ id: 1, status: "not-found" }], code: 0 });
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
       "exits 1 and says why when the test file does not load",
       () =>
         Effect.gen(function* () {

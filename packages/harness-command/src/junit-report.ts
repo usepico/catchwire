@@ -51,17 +51,18 @@ const tagAt = (xml: string, start: number): { readonly tag?: Tag; readonly end: 
   name.lastIndex = start + (closing ? 2 : 1);
   const tagName = name.exec(xml)?.[0] ?? "";
   const attributes = new Map<string, string>();
-  let position = name.lastIndex;
+  let position = start + (closing ? 2 : 1) + tagName.length;
   attribute.lastIndex = position;
   for (let match = attribute.exec(xml); match !== null; match = attribute.exec(xml)) {
     attributes.set(match[1] ?? "", decoded(match[2] ?? match[3] ?? ""));
     position = attribute.lastIndex;
   }
   const end = xml.indexOf(">", position);
+  if (end === -1) return { end: xml.length };
   const empty = xml[end - 1] === "/";
   return {
     tag: { name: tagName, attributes, kind: closing ? "close" : empty ? "empty" : "open" },
-    end: end === -1 ? xml.length : end + 1,
+    end: end + 1,
   };
 };
 

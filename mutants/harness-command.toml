@@ -102,3 +102,24 @@ file = "packages/harness-command/src/process-tree.ts"
 find = 'if (tree.length > 0) yield* outputOf("kill", ["-KILL", ...tree.map(String)]);'
 replace = ''
 catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "stops a process the running test started in its own process group when stdin closes" }
+
+[[mutant]]
+id = "catchwire-command reads past a bare < in a JUnit report"
+file = "packages/harness-command/src/junit-report.ts"
+find = 'let position = start + (closing ? 2 : 1) + tagName.length;'
+replace = 'let position = name.lastIndex;'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "replies to a run whose JUnit report ends in a bare <" }
+
+[[mutant]]
+id = "catchwire-command reports only the tests of the requested file"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = 'const cases = all.filter(({ classname }) => !ofOtherFile(requested, classname));'
+replace = 'const cases = all;'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports the requested test file, not a file whose path extends its name" }
+
+[[mutant]]
+id = "catchwire-command does not count a failure in another file as a failure to run"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '(run.code !== 0 && !run.failedElsewhere)'
+replace = '(run.code !== 0)'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "reports the requested test file, not a file whose path extends its name" }

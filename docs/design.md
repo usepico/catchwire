@@ -403,7 +403,11 @@ tests it runs for: vitest reports it as a failed testcase named after its suite,
 skipped. When the test file fails to load, vitest reports one failed testcase named after the file,
 timed 0, and nothing else. Then, or when vitest exits non-zero without a failed test, the preset
 writes vitest's error to stderr and exits, so the run is broken; pico's tool counts both as errors
-too. vitest runs in the harness's process group, so the core's group kill reaches its workers.
+too. vitest's file filter selects every file whose path starts with `<test>`, so a request for
+`src/add.test.ts` runs `src/add.test.tsx` too. The preset reads only the testcases of the requested
+file, and a failure in another file does not make the run broken. It keeps the last 64 KB of
+vitest's output for its error messages. vitest runs in the harness's process group, so the core's
+group kill reaches its workers.
 When its stdin closes mid-run, the preset stops vitest the same way the core stops a harness: it
 lists vitest's descendants, stops vitest, then kills those still running (`killTree` in
 [`process-tree.ts`](../packages/harness-command/src/process-tree.ts)), so a test's process in a
