@@ -33,22 +33,22 @@ catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one ver
 [[mutant]]
 id = "a run exits 1 unless every mutant is caught"
 file = "packages/catchwire/src/run-command.ts"
-find = 'if (verdicts.some(({ kind }) => kind !== "caught")) return yield* new RunFailed();'
-replace = 'if (verdicts.length < 0) return yield* new RunFailed();'
+find = 'verdicts.some(({ kind }) => kind !== "caught")'
+replace = 'verdicts.length < 0'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
 
 [[mutant]]
 id = "a catcher that fails on the unmutated source stops the run before any mutant"
 file = "packages/catchwire/src/run-command.ts"
-find = 'if (verdict.kind === "caught")'
-replace = 'if (verdict.kind === "empty")'
+find = 'if (baseline.kind === "failed")'
+replace = 'if (baseline.kind === "empty")'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops before any mutant when a catcher fails on the unmutated source" }
 
 [[mutant]]
 id = "the mutants of a catcher that runs no test on the unmutated source are not applied"
 file = "packages/catchwire/src/run-command.ts"
-find = 'baseline === undefined || baseline.kind === "survived"'
-replace = 'baseline === undefined || baseline.kind !== "caught"'
+find = 'baseline?.kind === "empty" || baseline?.kind === "broken"'
+replace = 'baseline?.kind === "broken"'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "marks the mutants of a catcher that runs no test or breaks without applying them" }
 
 [[mutant]]
@@ -64,3 +64,17 @@ file = "packages/catchwire/src/run-command.ts"
 find = 'if (checked.problems.length > 0) return yield* reportProblems(checked);'
 replace = 'if (checked.problems.length < 0) return yield* reportProblems(checked);'
 catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "prints check's problems and runs no test when a catalog has one" }
+
+[[mutant]]
+id = "a run sends a timeout in fractions of a second as whole milliseconds"
+file = "packages/catchwire/src/run-command.ts"
+find = 'Math.round((timeout ?? defaultTimeoutSeconds) * 1000)'
+replace = '(timeout ?? defaultTimeoutSeconds) * 1000'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "sends a timeout given in fractions of a second in whole milliseconds" }
+
+[[mutant]]
+id = "a line a harness writes after its last reply makes the run exit 1"
+file = "packages/catchwire/src/run-command.ts"
+find = 'unsolicited.length > 0 ||'
+replace = 'unsolicited.length < 0 ||'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "breaks a harness that writes a line no request asked for" }

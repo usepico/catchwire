@@ -17,7 +17,7 @@ const globs = Schema.Array(RepoGlob).check(Schema.isMinLength(1));
 const Harness = Schema.Struct({
   tests: globs,
   command: strings,
-  timeout: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+  timeout: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0.001))),
 });
 
 const Copy = Schema.Struct({ open: strings, close: strings });

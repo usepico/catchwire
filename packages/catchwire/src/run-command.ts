@@ -12,16 +12,23 @@ import { harnessesOf, harnessOf } from "./harness-choice.ts";
 import { harnessProcesses, type HarnessSpec } from "./harness-process.ts";
 import {
   type Assigned,
-  baselineVerdict,
+  type Baseline,
+  baselineRun,
   catcherKey,
   mutantVerdict,
-  onUnmutatedSource,
 } from "./mutant-run.ts";
 import { catalogPaths, checkRepo, reportProblems } from "./repo-check.ts";
 import { configFile, type RepoConfig, repoConfig } from "./repo-config.ts";
-import { repoCopy } from "./repo-copy.ts";
-import { baselineFailureLine, baselineSummary, runSummary, verdictLines } from "./run-report.ts";
+import { withRepoCopy } from "./repo-copy.ts";
+import {
+  baselineFailureLine,
+  baselineSummary,
+  runSummary,
+  unsolicitedLine,
+  verdictLines,
+} from "./run-report.ts";
 import { catalogFilter, parseShard, plannedMutants, type Shard, shardOf } from "./selection.ts";
+import type { LineOf } from "./toml-document.ts";
 import type { Verdict } from "./verdict.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
 
@@ -36,7 +43,7 @@ const harnessSpecs = (config: RepoConfig): ReadonlyMap<string, HarnessSpec> =>
   new Map(
     Object.entries(config.harness).map(([name, { command, timeout }]) => [
       name,
-      { name, command, timeoutMs: (timeout ?? defaultTimeoutSeconds) * 1000 },
+      { name, command, timeoutMs: Math.round((timeout ?? defaultTimeoutSeconds) * 1000) },
     ]),
   );
 
@@ -51,6 +58,67 @@ const assigned = (
     return { ...entry, harness, timeoutMs: specs.get(harness)?.timeoutMs ?? 0 };
   });
 };
+
+const runInCopy = (
+  copy: string,
+  config: RepoConfig,
+  lineOf: LineOf,
+  options: {
+    readonly selects: (catalog: string) => boolean;
+    readonly shard: Option.Option<Shard>;
+    readonly started: number;
+    readonly dirty: boolean;
+  },
+) =>
+  Effect.gen(function* () {
+    const checked = yield* checkRepo(copy, config, lineOf);
+    if (checked.problems.length > 0) return yield* reportProblems(checked);
+    const specs = harnessSpecs(config);
+    const all = assigned(
+      config,
+      specs,
+      plannedMutants(checked.catalogs).filter(({ catalog }) => options.selects(catalog)),
+    );
+    const selected = Option.match(options.shard, {
+      onNone: () => all,
+      onSome: (shard) => shardOf(all, catcherKey, shard),
+    });
+    const harnesses = yield* harnessProcesses(copy, specs);
+
+    const baselines = new Map<string, Baseline>();
+    const failures: string[] = [];
+    for (const entry of selected) {
+      const key = catcherKey(entry);
+      if (baselines.has(key)) continue;
+      const baseline = yield* baselineRun(harnesses, entry);
+      baselines.set(key, baseline);
+      if (baseline.kind === "failed")
+        failures.push(baselineFailureLine(entry.mutant.catcher, baseline.reason));
+    }
+    if (failures.length > 0) {
+      for (const line of failures) yield* Console.log(line);
+      yield* Console.log(baselineSummary(failures.length, options.dirty));
+      return yield* new RunFailed();
+    }
+
+    const verdicts: Verdict[] = [];
+    for (const entry of selected) {
+      const baseline = baselines.get(catcherKey(entry));
+      const verdict =
+        baseline?.kind === "empty" || baseline?.kind === "broken"
+          ? baseline
+          : yield* mutantVerdict(harnesses, entry, checked.files);
+      for (const line of verdictLines(entry, verdict)) yield* Console.log(line);
+      verdicts.push(verdict);
+    }
+    const unsolicited = yield* harnesses.close;
+    for (const line of unsolicited) yield* Console.log(unsolicitedLine(line));
+    yield* Console.log(
+      runSummary(verdicts, (yield* Clock.currentTimeMillis) - options.started, options.dirty),
+    );
+    if (unsolicited.length > 0 || verdicts.some(({ kind }) => kind !== "caught"))
+      return yield* new RunFailed();
+  }).pipe(Effect.scoped);
 
 const run = (options: {
   readonly paths: ReadonlyArray<string>;
@@ -68,50 +136,15 @@ const run = (options: {
     yield* closeStaleCopies.pipe(
       Effect.catch((error) => Console.error(`catchwire: ${error.message}`)),
     );
-    const copy = yield* repoCopy(config);
-    const checked = yield* checkRepo(copy, config, lineOf);
-    if (checked.problems.length > 0) return yield* reportProblems(checked);
-    const specs = harnessSpecs(config);
-    const all = assigned(
-      config,
-      specs,
-      plannedMutants(checked.catalogs).filter(({ catalog }) => selects.success(catalog)),
+    yield* withRepoCopy(config, (copy) =>
+      runInCopy(copy, config, lineOf, {
+        selects: selects.success,
+        shard: options.shard,
+        started,
+        dirty,
+      }),
     );
-    const selected = Option.match(options.shard, {
-      onNone: () => all,
-      onSome: (shard) => shardOf(all, catcherKey, shard),
-    });
-    const harnesses = yield* harnessProcesses(copy, specs);
-
-    const baselines = new Map<string, Verdict>();
-    const failures: string[] = [];
-    for (const entry of selected) {
-      const key = catcherKey(entry);
-      if (baselines.has(key)) continue;
-      const verdict = yield* baselineVerdict(harnesses, entry);
-      baselines.set(key, onUnmutatedSource(verdict));
-      if (verdict.kind === "caught")
-        failures.push(baselineFailureLine(entry.mutant.catcher, verdict.reason));
-    }
-    if (failures.length > 0) {
-      for (const line of failures) yield* Console.log(line);
-      yield* Console.log(baselineSummary(failures.length, dirty));
-      return yield* new RunFailed();
-    }
-
-    const verdicts: Verdict[] = [];
-    for (const entry of selected) {
-      const baseline = baselines.get(catcherKey(entry));
-      const verdict =
-        baseline === undefined || baseline.kind === "survived"
-          ? yield* mutantVerdict(harnesses, entry, checked.files)
-          : baseline;
-      for (const line of verdictLines(entry, verdict)) yield* Console.log(line);
-      verdicts.push(verdict);
-    }
-    yield* Console.log(runSummary(verdicts, (yield* Clock.currentTimeMillis) - started, dirty));
-    if (verdicts.some(({ kind }) => kind !== "caught")) return yield* new RunFailed();
-  }).pipe(Effect.scoped);
+  });
 
 export const runCommand = Command.make(
   "run",

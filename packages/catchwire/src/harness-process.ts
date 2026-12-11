@@ -150,12 +150,23 @@ const start = (spec: HarnessSpec, cwd: string) =>
     );
   });
 
+const unsolicited = (line: string) =>
+  `the harness wrote a line that answers no request: ${clipped(line)}`;
+
 const shutdown = (live: Live) =>
   Effect.gen(function* () {
     yield* Queue.end(live.stdin);
     yield* live.handle.exitCode.pipe(Effect.timeoutOption(grace), Effect.ignore);
+    const extra: string[] = [];
+    for (
+      let next = yield* nextLine(live, Duration.toMillis(grace));
+      Option.isSome(next) && next.value !== "closed";
+      next = yield* nextLine(live, Duration.toMillis(grace))
+    )
+      extra.push(next.value.line);
     yield* Scope.close(live.scope, Exit.void);
-  });
+    return extra;
+  }).pipe(Effect.uninterruptible);
 
 const isBroken = (value: Live | Broken): value is Broken => "broken" in value;
 
@@ -171,7 +182,12 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
     const ready = (name: string) =>
       Effect.gen(function* () {
         const live = running.get(name);
-        if (live !== undefined) return live;
+        if (live !== undefined) {
+          const extra = yield* Queue.poll(live.lines);
+          if (Option.isNone(extra)) return live;
+          running.delete(name);
+          return yield* stop(live, unsolicited(extra.value));
+        }
         const spec = specs.get(name);
         if (spec === undefined) return yield* Effect.die(`no harness named ${name}`);
         const started = yield* start(spec, cwd);
@@ -209,9 +225,20 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
         return { reply: reply.value } satisfies RunResult;
       });
 
+    const close = Effect.gen(function* () {
+      const extra: Array<{ readonly harness: string; readonly line: string }> = [];
+      for (const [name, live] of running) {
+        running.delete(name);
+        for (const line of yield* shutdown(live))
+          extra.push({ harness: name, line: clipped(line) });
+      }
+      return extra;
+    });
+
     return {
       ready: (name: string) =>
         Effect.map(ready(name), (live) => (isBroken(live) ? live : undefined)),
       run,
+      close,
     };
   });

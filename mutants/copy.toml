@@ -1,8 +1,8 @@
 [[mutant]]
 id = "a run removes its copy"
 file = "packages/catchwire/src/repo-copy.ts"
-find = '({ entry }) => Effect.ignore(closeCopy(entry))'
-replace = '() => Effect.void'
+find = 'const failure = yield* closeCopy(entry);'
+replace = 'const failure: string | undefined = undefined;'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs the mutants in a copy, leaves the tree byte-identical, and removes the copy" }
 
 [[mutant]]
@@ -10,13 +10,13 @@ id = "a run checks and mutates the copy, not the working tree"
 file = "packages/catchwire/src/run-command.ts"
 find = 'const checked = yield* checkRepo(copy, config, lineOf);'
 replace = 'const checked = yield* checkRepo(".", config, lineOf);'
-catcher = { test = "packages/catchwire/src/run.test.ts", title = "prints one verdict per mutant and a summary" }
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "leaves the working tree unmutated while the harness runs a mutant" }
 
 [[mutant]]
 id = "a run closes the copy a dead run left behind"
 file = "packages/catchwire/src/copy-ledger.ts"
-find = 'if (entry._tag === "None" || (yield* isRunning(entry.value.pid))) return undefined;'
-replace = 'if (entry._tag === "None" || entry._tag !== "None") return undefined;'
+find = 'if (owner === undefined || (yield* isRunning(owner))) continue;'
+replace = 'if (owner === undefined || owner !== undefined) continue;'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "removes the copy a killed run left behind on the next run" }
 
 [[mutant]]
@@ -29,8 +29,8 @@ catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "leaves al
 [[mutant]]
 id = "the [copy] close command gets the copy's name"
 file = "packages/catchwire/src/repo-copy.ts"
-find = 'close: named(config.copy.close, name)'
-replace = 'close: config.copy.close'
+find = 'named(config.copy.close, name),'
+replace = 'config.copy.close,'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "opens and closes the copy with the [copy] commands, stale copies included" }
 
 [[mutant]]
@@ -39,3 +39,45 @@ file = "packages/catchwire/src/run-report.ts"
 find = 'dirty ? "; the working tree has uncommitted changes, and the run included them" : ""'
 replace = '""'
 catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "runs uncommitted changes and says so in the summary" }
+
+[[mutant]]
+id = "a [copy] open command that prints no path stops the run"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'if (printed === "")'
+replace = 'if (printed === "-")'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path or the working tree's own" }
+
+[[mutant]]
+id = "a [copy] open command that prints the working tree's path stops the run"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'if ((yield* fs.realPath(copy)) === (yield* fs.realPath(root)))'
+replace = 'if (copy === "-")'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "refuses a [copy] open command that prints no path or the working tree's own" }
+
+[[mutant]]
+id = "a copy that does not close keeps its ledger entry"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'if (failure === undefined) yield* fs.remove(yield* entryFile(entry.name), { force: true });'
+replace = 'yield* fs.remove(yield* entryFile(entry.name), { force: true });'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the ledger entry of a copy it could not close, and closes it on the next run" }
+
+[[mutant]]
+id = "a run that cannot close its copy does not exit 0"
+file = "packages/catchwire/src/repo-copy.ts"
+find = 'if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: failure });'
+replace = 'if (Exit.isSuccess(exit)) return yield* exit;'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the ledger entry of a copy it could not close, and closes it on the next run" }
+
+[[mutant]]
+id = "a stale copy that does not close keeps its ledger entry"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'yield* fs.rename(claim, path.join(directory, entryName));'
+replace = 'yield* fs.remove(claim, { force: true });'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "keeps the ledger entry of a copy it could not close, and closes it on the next run" }
+
+[[mutant]]
+id = "of two runs that start together, only one closes a stale copy"
+file = "packages/catchwire/src/copy-ledger.ts"
+find = 'fs.rename(path.join(directory, name), claim)'
+replace = 'fs.copyFile(path.join(directory, name), claim)'
+catcher = { test = "packages/catchwire/src/run-copy.test.ts", title = "closes a copy a killed run left behind once, when two runs start together" }

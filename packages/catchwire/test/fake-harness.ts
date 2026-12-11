@@ -10,13 +10,19 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // A harness that speaks the protocol and decides each status from the catcher's title:
 // "expect <text>" passes while the catcher's test file holds <text> and fails otherwise;
 // "absent" and "skipped" report not-found and skipped; "crash", "hang", "garble" and
-// "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source.
+// "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source;
+// "vanish" reports not-found while a mutant is applied; "extra line" fails and then writes a
+// line no request asked for. --watch=<file> and --seen=<log> append the content of <file> to
+// <log> at each request.
 export const fakeHarness = `
 const { appendFileSync, readFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
 const flags = process.argv.slice(2);
-const pidFile = flags.find((flag) => flag.startsWith("--pid-file="))?.slice("--pid-file=".length);
-const requestFile = flags.find((flag) => flag.startsWith("--requests="))?.slice("--requests=".length);
+const flagValue = (name) => flags.find((flag) => flag.startsWith(name + "="))?.slice(name.length + 1);
+const pidFile = flagValue("--pid-file");
+const requestFile = flagValue("--requests");
+const watched = flagValue("--watch");
+const seen = flagValue("--seen");
 const record = (pid) => pidFile && appendFileSync(pidFile, pid + "\\n");
 record(process.pid);
 if (flags.includes("--exit-at-start")) {
@@ -29,6 +35,7 @@ else if (flags.includes("--garbled-handshake")) console.log("hello");
 else console.log(JSON.stringify({ catchwire: flags.includes("--version-2") ? 2 : 1 }));
 const handle = (line) => {
   if (requestFile) appendFileSync(requestFile, line + "\\n");
+  if (watched && seen) appendFileSync(seen, JSON.stringify(readFileSync(watched, "utf8")) + "\\n");
   const { id, run } = JSON.parse(line);
   const mutated = run.changed.length > 0;
   const reply = (status, extra = {}) => console.log(JSON.stringify({ id, status, ms: 1, note: "ignored", ...extra }));
@@ -40,6 +47,11 @@ const handle = (line) => {
   if (mutated && title === "hang") return record(spawn("sleep", ["30"], { stdio: "ignore" }).pid);
   if (mutated && title === "garble") return console.log("not json");
   if (mutated && title === "wrong id") return reply("passed", { id: id + 1 });
+  if (mutated && title === "vanish") return reply("not-found");
+  if (mutated && title === "extra line") {
+    reply("failed", { reason: "assertion" });
+    return console.log("not json");
+  }
   if (title === "absent") return reply("not-found");
   if (title === "skipped") return reply("skipped");
   if (title.startsWith("expect ")) {

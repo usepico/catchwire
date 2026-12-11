@@ -74,8 +74,8 @@ close = ["ovnfs", "rm", "{name}"]
 The schema is `RepoConfig` in
 [`packages/catchwire/src/repo-config.ts`](../packages/catchwire/src/repo-config.ts). `catalogs`,
 `tests`, `command`, `open` and `close` are non-empty lists of non-empty strings, and `timeout` is a
-positive number of seconds, 120 when it is left out. An unknown key is an error, so a typo fails
-instead of being ignored. `check` validates `command` only as such a list; `run` spawns it, as
+number of seconds of at least 0.001, 120 when it is left out. An unknown key is an error, so a typo
+fails instead of being ignored. `check` validates `command` only as such a list; `run` spawns it, as
 [Harness protocol](#harness-protocol) describes. `{name}` in `open` and `close` stands for the
 copy's name; [Copies](#copies) describes both commands.
 
@@ -267,12 +267,12 @@ baseline runs once. A shard that holds no mutant exits 0. `catalogFilter`, `pars
 `shardOf` in [`selection.ts`](../packages/catchwire/src/selection.ts) hold these rules, ported
 from pico's `scripts/mutate-shard.ts`.
 
-| Exit code | Meaning                                                                                                                                                                                |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every selected mutant is caught, or the shard holds no mutant                                                                                                                          |
-| 1         | a mutant survived, is empty or is broken; a catcher fails on the unmutated source; or `check` found a problem                                                                          |
-| 2         | no mutant ran: a usage error, a `catchwire.toml` problem as in `check`, a copy that could not be opened, a harness that speaks another protocol version, or a failure inside catchwire |
-| 130       | the run was interrupted                                                                                                                                                                |
+| Exit code | Meaning                                                                                                                                                                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every selected mutant is caught, or the shard holds no mutant                                                                                                                                                                                       |
+| 1         | a mutant survived, is empty or is broken; a catcher fails on the unmutated source; a harness wrote a line that answers no request; or `check` found a problem                                                                                       |
+| 2         | no mutant ran: a usage error, a `catchwire.toml` problem as in `check`, a copy that could not be opened, a harness that speaks another protocol version, or a failure inside catchwire; or every mutant was caught and the copy could not be closed |
+| 130       | the run was interrupted                                                                                                                                                                                                                             |
 
 ### Copies
 
@@ -283,17 +283,24 @@ that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
   `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones them on
   btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`. The system temp
   directory keeps the copy out of the repo's test and lint globs.
-- With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
-  path, then runs `close` in the repo root to remove it. `{name}` in either command stands for the
-  copy's name. With ovnfs, `ovnfs new` copies the folder as it is, uncommitted and untracked files
-  and `node_modules` included, and it forks an ovnfs checkout in place of copying it.
+- - With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
+    path, then runs `close` in the repo root to remove it. A path that is empty, is not a directory,
+    or is the working tree itself stops the run with exit code 2 before any test runs. `{name}` in
+    either command stands for the copy's name. With ovnfs, `ovnfs new` copies the folder as it is,
+    uncommitted and untracked files and `node_modules` included, and it forks an ovnfs checkout in
+    place of copying it.
 
 A run that is killed cannot close its copy, so each run records its copies in a ledger:
 `$TMPDIR/catchwire-copies/<name>.json`, one file per open copy, written to a temporary file and
-renamed into place. An entry holds the run's pid, the copy's name, and the close command with the
-directory to run it in. Before it opens its own copy, a run closes the copy of every entry whose
-pid `ps` no longer finds, then deletes the entry; it never touches an entry of a live run. The
-ledger is in [`copy-ledger.ts`](../packages/catchwire/src/copy-ledger.ts), and the copies in
+renamed into place. The entry is named after the copy, so it carries the run's pid, and holds the
+close command with the directory to run it in. Before it opens its own copy, a run closes the copy
+of every entry whose pid `ps` no longer finds; it never touches an entry of a live run. To close a
+dead run's copy, a run first claims the entry by renaming it to `<name>.json.closing-<pid>` with its
+own pid, so of two runs that start together only one closes it. An entry stays until its copy
+closes: a close that fails is printed, the claimed entry gets its old name back, and the next run
+tries again. When a run cannot close its own copy, it prints why and keeps the entry, and a run that
+would have exited 0 exits 2. The ledger is in
+[`copy-ledger.ts`](../packages/catchwire/src/copy-ledger.ts), and the copies in
 [`repo-copy.ts`](../packages/catchwire/src/repo-copy.ts).
 
 ## Harness protocol
@@ -320,10 +327,11 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   request's `id`.
 - `test` is the catcher's test path, relative to the harness's working directory. `changed` lists
   the files the mutant edited, and is `[]` on the unmutated source. `timeoutMs` is how long the
-  core waits for the reply before it stops the harness.
-- `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
-  name contains `title`. For vitest the full name is the one its JUnit report prints, such as
-  `describe > title`.
+  core waits for the reply before it stops the harness, in whole milliseconds.
+- - `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
+    name contains `title`. For vitest the full name is the describe titles and the test title joined
+    as in `describe > title`: its JUnit report prints that name, and its `--testNamePattern` matches
+    against it.
 - `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
   `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
   carries `reason`: `assertion`, `thrown`, or `timeout` when the framework's own test timeout
@@ -338,6 +346,9 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
   core closes stdin; a harness exits at the end of its stdin, and the core kills the group after
   one second. The core closes stdin only between requests, so a harness may stop a running test
   when its stdin closes.
+- A line the harness writes when no request waits for a reply breaks the protocol. Before the next
+  request, the core stops the harness and the run that needed it is broken; after the last reply,
+  the core prints the line and the run exits 1.
 
 ### `catchwire-command`
 
@@ -351,13 +362,15 @@ request it runs
 ```
 
 The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
-find it; a repo that starts vitest another way names its launcher, such as
-`-- bun --bun run vitest run`. The preset reads the status from the JUnit report, never from
-vitest's exit code. `AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError`
-are a `timeout`, and any other error is `thrown`. When the test file fails to load, or vitest exits
-non-zero without a failed test, the preset writes vitest's error to stderr and exits, so the run is
-broken; pico's tool counts both as errors too. vitest runs in the harness's process group, so the
-core's group kill reaches its workers.
+find it; a repo that starts vitest another way names its launcher, such as `-- bun --bun run vitest
+run`. The preset reads the status from the JUnit report, never from vitest's exit code.
+`AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError` are a `timeout`, and
+any other error is `thrown`. A hook that fails, such as a `beforeAll` that times out, fails the
+tests it runs for: vitest reports it as a failed testcase named after its suite, beside the tests it
+skipped. When the test file fails to load, vitest reports one failed testcase named after the file
+and nothing else. Then, or when vitest exits non-zero without a failed test, the preset writes
+vitest's error to stderr and exits, so the run is broken; pico's tool counts both as errors too.
+vitest runs in the harness's process group, so the core's group kill reaches its workers.
 
 ## Verdicts
 

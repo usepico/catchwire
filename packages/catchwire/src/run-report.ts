@@ -7,10 +7,9 @@ import { type Verdict, verdictKinds, verdictText } from "./verdict.ts";
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export const duration = (ms: number): string => {
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}m ${Math.round(seconds - minutes * 60)}s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
 
 const dirtyNote = (dirty: boolean): string =>
@@ -20,6 +19,9 @@ export const verdictLines = ({ mutant, catalog, line }: Planned, verdict: Verdic
   `${place(catalog, line)}: ${quoted(mutant.id)}: ${verdictText(verdict)}`,
   ...(verdict.kind === "broken" ? verdict.stderr.map((stderr) => `  ${stderr}`) : []),
 ];
+
+export const unsolicitedLine = ({ harness, line }: { harness: string; line: string }): string =>
+  `harness ${quoted(harness)} wrote a line that answers no request: ${line}`;
 
 export const baselineFailureLine = (catcher: Catcher, reason: FailureReason): string =>
   `${shownPath(catcher.test)}: ${quoted(catcher.title)}: fails on the unmutated source (${reason})`;

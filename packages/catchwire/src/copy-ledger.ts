@@ -7,7 +7,6 @@ import * as Schema from "effect/Schema";
 import { commandOutput } from "./command-output.ts";
 
 const Entry = Schema.Struct({
-  pid: Schema.Int,
   name: Schema.String,
   close: Schema.Array(Schema.String),
   cwd: Schema.String,
@@ -18,6 +17,8 @@ export type CopyEntry = typeof Entry.Type;
 const EntryJson = Schema.fromJsonString(Entry);
 const encodeEntry = Schema.encodeEffect(EntryJson);
 const decodeEntry = Schema.decodeUnknownEffect(EntryJson);
+
+export const ownPid = process.pid;
 
 export const temporaryDirectory = Config.String("TMPDIR").pipe(Config.withDefault("/tmp"));
 
@@ -41,18 +42,24 @@ export const recordCopy = (entry: CopyEntry) =>
     yield* fs.rename(`${file}.tmp`, file);
   });
 
+const closeFailure = (entry: CopyEntry) =>
+  commandOutput(entry.close, entry.cwd).pipe(
+    Effect.map(({ code, stderr }) =>
+      code === 0
+        ? undefined
+        : `could not close the copy ${entry.name} with ${entry.close.join(" ")}: ${stderr.trim()}`,
+    ),
+    Effect.catch((error) =>
+      Effect.succeed(`could not close the copy ${entry.name}: ${error.message}`),
+    ),
+  );
+
 export const closeCopy = (entry: CopyEntry) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const closed = yield* commandOutput(entry.close, entry.cwd).pipe(
-      Effect.map(({ code, stderr }) => (code === 0 ? undefined : stderr.trim())),
-      Effect.catch((error) => Effect.succeed(error.message)),
-    );
-    if (closed !== undefined)
-      yield* Console.error(
-        `catchwire: could not close the copy ${entry.name} with ${entry.close.join(" ")}: ${closed}`,
-      );
-    yield* fs.remove(yield* entryFile(entry.name), { force: true });
+    const failure = yield* closeFailure(entry);
+    if (failure === undefined) yield* fs.remove(yield* entryFile(entry.name), { force: true });
+    return failure;
   });
 
 const isRunning = (pid: number) =>
@@ -61,16 +68,25 @@ const isRunning = (pid: number) =>
     Effect.orElseSucceed(() => true),
   );
 
-const stale = (file: string) =>
+const closing = ".closing-";
+
+const closeStale = (directory: string, name: string, entryName: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const entry = yield* fs.readFileString(file).pipe(Effect.flatMap(decodeEntry), Effect.option);
-    if (entry._tag === "None" || (yield* isRunning(entry.value.pid))) return undefined;
-    return entry.value;
+    const path = yield* Path.Path;
+    const claim = path.join(directory, `${entryName}${closing}${ownPid}`);
+    const claimed = yield* fs.rename(path.join(directory, name), claim).pipe(Effect.option);
+    if (claimed._tag === "None") return;
+    const entry = yield* fs.readFileString(claim).pipe(Effect.flatMap(decodeEntry), Effect.option);
+    if (entry._tag === "None") return yield* fs.remove(claim, { force: true });
+    const failure = yield* closeFailure(entry.value);
+    if (failure === undefined) return yield* fs.remove(claim, { force: true });
+    yield* Console.error(`catchwire: ${failure}`);
+    yield* fs.rename(claim, path.join(directory, entryName));
   });
 
-const pidOf = (name: string): number | undefined => {
-  const pid = /^catchwire-(\d+)-/u.exec(name)?.[1];
+const ownerOf = (name: string): number | undefined => {
+  const pid = (name.includes(closing) ? /\.closing-(\d+)$/u : /^catchwire-(\d+)-/u).exec(name)?.[1];
   return pid === undefined ? undefined : Number(pid);
 };
 
@@ -80,13 +96,9 @@ export const closeStaleCopies = Effect.gen(function* () {
   const directory = yield* ledger;
   const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
   for (const name of names) {
-    const file = path.join(directory, name);
-    if (name.endsWith(".json")) {
-      const entry = yield* stale(file);
-      if (entry !== undefined) yield* closeCopy(entry);
-    } else if (name.endsWith(".json.tmp")) {
-      const pid = pidOf(name);
-      if (pid !== undefined && !(yield* isRunning(pid))) yield* fs.remove(file, { force: true });
-    }
+    const owner = ownerOf(name);
+    if (owner === undefined || (yield* isRunning(owner))) continue;
+    if (name.endsWith(".tmp")) yield* fs.remove(path.join(directory, name), { force: true });
+    else yield* closeStale(directory, name, name.replace(/\.closing-\d+$/u, ""));
   }
 });

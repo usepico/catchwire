@@ -36,6 +36,7 @@ describe("catchwire run: verdicts", () => {
               fakeMutant("the value has a test", { title: "absent" }),
               fakeMutant("the value test runs", { title: "skipped" }),
               fakeMutant("the harness survives the value", { title: "crash" }),
+              fakeMutant("the value keeps its test", { title: "vanish" }),
             ]),
           );
           expect({ ...result, stdout: timeless(result.stdout) }).toMatchObject({
@@ -48,7 +49,8 @@ describe("catchwire run: verdicts", () => {
               'mutants/fake.toml:30: "the harness survives the value": broken (the harness exited with code 1 before replying)',
               "  first line",
               "  boom",
-              "5 mutants tested in Xs: 1 caught, 1 survived, 2 empty, 1 broken",
+              `mutants/fake.toml:37: "the value keeps its test": empty (no test matches the catcher's title)`,
+              "6 mutants tested in Xs: 1 caught, 1 survived, 3 empty, 1 broken",
               "",
             ].join("\n"),
             stderr: "",
@@ -220,6 +222,58 @@ describe("catchwire run: harness protocol", () => {
             "",
           ].join("\n"),
         );
+      }),
+    );
+
+    it.effect("breaks a harness that writes a line no request asked for", () =>
+      Effect.gen(function* () {
+        const between = yield* runIn(
+          fakeRepo([
+            fakeMutant("the harness answers once", { title: "extra line" }),
+            fakeMutant("the value is one", { title: "expect 1" }),
+          ]),
+        );
+        expect({ ...between, stdout: timeless(between.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "the harness answers once": caught (assertion)',
+            'mutants/fake.toml:9: "the value is one": broken (the harness wrote a line that answers no request: not json)',
+            "2 mutants tested in Xs: 1 caught, 1 broken",
+            "",
+          ].join("\n"),
+        });
+        const last = yield* runIn(
+          fakeRepo([fakeMutant("the harness answers once", { title: "extra line" })]),
+        );
+        expect({ ...last, stdout: timeless(last.stdout) }).toMatchObject({
+          code: 1,
+          stdout: [
+            'mutants/fake.toml:2: "the harness answers once": caught (assertion)',
+            'harness "fake" wrote a line that answers no request: not json',
+            "1 mutant tested in Xs: 1 caught",
+            "",
+          ].join("\n"),
+        });
+      }),
+    );
+
+    it.effect("sends a timeout given in fractions of a second in whole milliseconds", () =>
+      Effect.gen(function* () {
+        const requests = yield* logged("requests");
+        const result = yield* runIn(
+          fakeRepo(
+            [fakeMutant("the value is one", { title: "expect 1" })],
+            fakeConfig([`--requests=${requests}`]).replace(
+              'tests = ["checks/*.txt"]',
+              'tests = ["checks/*.txt"]\ntimeout = 1.005',
+            ),
+          ),
+        );
+        expect(result.code).toBe(0);
+        expect(yield* jsonLines(requests)).toMatchObject([
+          { run: { timeoutMs: 1005 } },
+          { run: { timeoutMs: 1005 } },
+        ]);
       }),
     );
 
