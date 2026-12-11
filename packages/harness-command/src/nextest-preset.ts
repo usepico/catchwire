@@ -85,7 +85,7 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
       "--no-tests=pass",
       "--ignore-default-filter",
       "-E",
-      `test(~${literalMatcher(run.title)})`,
+      run.title === undefined ? "all()" : `test(~${literalMatcher(run.title)})`,
     ]);
     const xml = yield* fs.readFileString(report).pipe(Effect.option);
     if (xml._tag === "None")

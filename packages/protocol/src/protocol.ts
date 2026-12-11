@@ -8,7 +8,7 @@ export const RunRequest = Schema.Struct({
   id: Schema.Int,
   run: Schema.Struct({
     test: Schema.String,
-    title: Schema.String,
+    title: Schema.optionalKey(Schema.String),
     changed: Schema.Array(Schema.String),
     timeoutMs: Schema.Int,
   }),
@@ -16,15 +16,24 @@ export const RunRequest = Schema.Struct({
 
 export type RunRequest = typeof RunRequest.Type;
 
-export const FailureReason = Schema.Literals(["assertion", "thrown", "timeout"]);
+export const FailureReason = Schema.Literals(["assertion", "thrown", "timeout", "diagnostic"]);
 
 export type FailureReason = typeof FailureReason.Type;
+
+export const Diagnostic = Schema.Struct({
+  file: Schema.String,
+  line: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  message: Schema.String,
+});
+
+export type Diagnostic = typeof Diagnostic.Type;
 
 export const RunReply = Schema.Union([
   Schema.Struct({
     id: Schema.Int,
     status: Schema.Literal("failed"),
     reason: FailureReason,
+    diagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
     ms: Schema.Finite,
   }),
   Schema.Struct({

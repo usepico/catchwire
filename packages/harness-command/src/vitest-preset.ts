@@ -74,11 +74,12 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
       yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-command-" }),
       "junit.xml",
     );
+    const title = run.title ?? "";
     const { code, output } = yield* runTestCommand(
       launcher,
       [
         path.join(cwd, run.test),
-        `--testNamePattern=${literalPattern(run.title)}`,
+        `--testNamePattern=${literalPattern(title)}`,
         "--reporter=junit",
         `--outputFile.junit=${report}`,
       ],
@@ -95,7 +96,7 @@ export const runVitest = (launcher: ReadonlyArray<string>) => (run: RunRequest["
     const failedElsewhere = all.some(
       ({ classname, failure }) => failure !== undefined && ofOtherFile(requested, classname),
     );
-    const outcome = outcomeOf(cases, { title: run.title, code, output, failedElsewhere });
+    const outcome = outcomeOf(cases, { title, code, output, failedElsewhere });
     return outcome instanceof CannotRun ? yield* outcome : outcome;
   }).pipe(
     Effect.scoped,
