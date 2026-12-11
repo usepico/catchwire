@@ -7,6 +7,7 @@ import {
   RunRequestLine,
 } from "@usepico/catchwire-protocol";
 import type * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -29,6 +30,12 @@ export interface HarnessSpec {
 export interface Broken {
   readonly broken: string;
   readonly stderr: ReadonlyArray<string>;
+}
+
+export interface Unsolicited {
+  readonly harness: string;
+  readonly line: string;
+  readonly more: number;
 }
 
 export type RunResult = { readonly reply: RunReply } | Broken;
@@ -157,13 +164,14 @@ const shutdown = (live: Live) =>
   Effect.gen(function* () {
     yield* Queue.end(live.stdin);
     yield* live.handle.exitCode.pipe(Effect.timeoutOption(grace), Effect.ignore);
+    const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(grace);
     const extra: string[] = [];
-    for (
-      let next = yield* nextLine(live, Duration.toMillis(grace));
-      Option.isSome(next) && next.value !== "closed";
-      next = yield* nextLine(live, Duration.toMillis(grace))
-    )
+    for (;;) {
+      const left = deadline - (yield* Clock.currentTimeMillis);
+      const next = left > 0 ? yield* nextLine(live, left) : Option.none();
+      if (Option.isNone(next) || next.value === "closed") break;
       extra.push(next.value.line);
+    }
     yield* Scope.close(live.scope, Exit.void);
     return extra;
   }).pipe(Effect.uninterruptible);
@@ -226,11 +234,12 @@ export const harnessProcesses = (cwd: string, specs: ReadonlyMap<string, Harness
       });
 
     const close = Effect.gen(function* () {
-      const extra: Array<{ readonly harness: string; readonly line: string }> = [];
+      const extra: Array<Unsolicited> = [];
       for (const [name, live] of running) {
         running.delete(name);
-        for (const line of yield* shutdown(live))
-          extra.push({ harness: name, line: clipped(line) });
+        const [first, ...rest] = yield* shutdown(live);
+        if (first !== undefined)
+          extra.push({ harness: name, line: clipped(first), more: rest.length });
       }
       return extra;
     });

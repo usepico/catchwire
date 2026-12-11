@@ -12,8 +12,8 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 // "absent" and "skipped" report not-found and skipped; "crash", "hang", "garble" and
 // "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source;
 // "vanish" reports not-found while a mutant is applied; "extra line" fails and then writes a
-// line no request asked for. --watch=<file> and --seen=<log> append the content of <file> to
-// <log> at each request.
+// line no request asked for. --chatty writes a line every 30 ms once its stdin closes.
+// --watch=<file> and --seen=<log> append the content of <file> to <log> at each request.
 export const fakeHarness = `
 const { appendFileSync, readFileSync } = require("node:fs");
 const { spawn } = require("node:child_process");
@@ -68,7 +68,12 @@ process.stdin.on("data", (chunk) => {
     buffered = buffered.slice(at + 1);
   }
 });
-if (!flags.includes("--deaf")) process.stdin.on("end", () => process.exit(0));
+if (flags.includes("--chatty"))
+  process.stdin.on("end", () => {
+    setInterval(() => console.log("chatter"), 30);
+    setTimeout(() => process.exit(0), 20000);
+  });
+else if (!flags.includes("--deaf")) process.stdin.on("end", () => process.exit(0));
 `;
 
 const tomlString = (text: string): string => JSON.stringify(text);

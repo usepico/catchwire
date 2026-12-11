@@ -1,4 +1,5 @@
 import type { FailureReason } from "@usepico/catchwire-protocol";
+import type { Unsolicited } from "./harness-process.ts";
 import type { Catcher } from "./mutant.ts";
 import { place, quoted, shownPath } from "./problem.ts";
 import type { Planned } from "./selection.ts";
@@ -20,8 +21,10 @@ export const verdictLines = ({ mutant, catalog, line }: Planned, verdict: Verdic
   ...(verdict.kind === "broken" ? verdict.stderr.map((stderr) => `  ${stderr}`) : []),
 ];
 
-export const unsolicitedLine = ({ harness, line }: { harness: string; line: string }): string =>
-  `harness ${quoted(harness)} wrote a line that answers no request: ${line}`;
+export const unsolicitedLine = ({ harness, line, more }: Unsolicited): string =>
+  more === 0
+    ? `harness ${quoted(harness)} wrote a line that answers no request: ${line}`
+    : `harness ${quoted(harness)} wrote ${more + 1} lines that answer no request, the first: ${line}`;
 
 export const baselineFailureLine = (catcher: Catcher, reason: FailureReason): string =>
   `${shownPath(catcher.test)}: ${quoted(catcher.title)}: fails on the unmutated source (${reason})`;

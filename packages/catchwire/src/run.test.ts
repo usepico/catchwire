@@ -1,6 +1,8 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import {
   fakeConfig,
@@ -22,6 +24,8 @@ const logged = (name: string) =>
     const path = yield* Path.Path;
     return path.join(yield* scratchDirectory, name);
   });
+
+const live = it.live;
 
 describe("catchwire run: verdicts", () => {
   it.layer(BunServices.layer)((it) => {
@@ -104,6 +108,7 @@ describe("catchwire run: verdicts", () => {
 
     it.effect("stops before any mutant when a catcher fails on the unmutated source", () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
         const requests = yield* logged("requests.jsonl");
         const result = yield* runIn(
           fakeRepo(
@@ -130,6 +135,7 @@ describe("catchwire run: verdicts", () => {
           { run: { changed: [] } },
           { run: { changed: [] } },
         ]);
+        expect(yield* fs.readFileString(`${result.root}/checks/value.txt`)).toBe("1\n");
       }),
     );
 
@@ -255,6 +261,25 @@ describe("catchwire run: harness protocol", () => {
           ].join("\n"),
         });
       }),
+    );
+
+    live("stops a harness that keeps writing after its stdin closes", () =>
+      Effect.gen(function* () {
+        const pids = yield* logged("pids");
+        const started = yield* Clock.currentTimeMillis;
+        const result = yield* runIn(
+          fakeRepo(
+            [fakeMutant("the value is one", { title: "expect 1" })],
+            fakeConfig(["--chatty", `--pid-file=${pids}`]),
+          ),
+        );
+        expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(4000);
+        expect(result.code).toBe(1);
+        expect(timeless(result.stdout)).toMatch(
+          /^mutants\/fake\.toml:2: "the value is one": caught \(assertion\)\nharness "fake" wrote \d+ lines that answer no request, the first: chatter\n1 mutant tested in Xs: 1 caught\n$/u,
+        );
+        expect(yield* running(yield* pidsIn(pids))).toStrictEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
     it.effect("sends a timeout given in fractions of a second in whole milliseconds", () =>

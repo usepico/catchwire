@@ -77,3 +77,10 @@ file = "packages/catchwire/src/harness-process.ts"
 find = 'extra.push(next.value.line);'
 replace = 'void next;'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "breaks a harness that writes a line no request asked for" }
+
+[[mutant]]
+id = "catchwire stops waiting for a harness's lines at one deadline after the run"
+file = "packages/catchwire/src/harness-process.ts"
+find = 'const next = left > 0 ? yield* nextLine(live, left) : Option.none();'
+replace = 'const next = yield* nextLine(live, Duration.toMillis(grace));'
+catcher = { test = "packages/catchwire/src/run.test.ts", title = "stops a harness that keeps writing after its stdin closes" }
