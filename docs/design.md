@@ -17,17 +17,23 @@ sketch replaces it with links to the code.
 The repo is a bun workspace. Dependencies point one way: the core and every harness depend on the
 protocol package, and never on each other.
 
-| Package                    | npm name                              | State                                                                                                                      |
-| -------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire` | the CLI and core; `check` exists                                                                                           |
-| `packages/protocol`        | `@usepico/catchwire-protocol`         | sketch (PR 2): message schemas and the protocol version                                                                    |
-| `packages/harness-command` | `@usepico/catchwire-command`          | sketch (PR 2): a command template plus a JUnit report reader, for nextest, pytest, go test, and vitest run once per mutant |
-| `packages/harness-vitest`  | `@usepico/catchwire-vitest`           | sketch (PR 5): a persistent vitest process, with vitest as a peerDependency                                                |
+| Package                    | npm name                                              | State                                                                                    |
+| -------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `packages/catchwire`       | `@usepico/catchwire`, bin `catchwire`                 | the CLI and core; `check` and `run` exist                                                |
+| `packages/protocol`        | `@usepico/catchwire-protocol`                         | the message schemas and the protocol version, in [`protocol.ts`][protocol]               |
+| `packages/harness-command` | `@usepico/catchwire-command`, bin `catchwire-command` | runs one test per request through a command and reads its JUnit report; preset: `vitest` |
+| `packages/harness-vitest`  | `@usepico/catchwire-vitest`                           | sketch (PR 6): a persistent vitest process, with vitest as a peerDependency              |
 
-The core never imports a harness. A lint will forbid `packages/catchwire` from importing any
-harness package once one exists. JUnit parsing and each framework's quirks live in the harness
-packages, not in the core: for example, vitest exits 0 when `-t` matches no test, and only the
-vitest harness should know that.
+[protocol]: ../packages/protocol/src/protocol.ts
+
+The core never imports a harness, and `bun run lint` holds that in two places. An override in
+[`.oxlintrc.json`](../.oxlintrc.json) forbids `packages/catchwire` from importing a
+`@usepico/catchwire-*` package other than the protocol package, or a relative path into
+`packages/harness-*`. [`scripts/check-package-deps.ts`](../scripts/check-package-deps.ts) fails a
+workspace package whose `package.json` depends on another workspace package other than the
+protocol package. JUnit parsing and each framework's quirks live in the harness packages, not in
+the core: for example, vitest exits 0 when `-t` matches no test, and only harness-command's vitest
+preset knows that.
 
 The whole project is Effect code. The CLI uses `effect/cli`; file and process I/O go through
 Effect services (`FileSystem`, `ChildProcessSpawner`, `Console`), and
@@ -57,14 +63,21 @@ catalogs = ["mutants/*.toml"] # globs that find the catalogs
 
 [harness.vitest]
 tests = ["**/*.test.ts"] # the catcher test paths this harness runs
-command = ["bunx", "catchwire-vitest"] # the executable that speaks the harness protocol
+command = ["bunx", "catchwire-command", "vitest"] # the executable that speaks the harness protocol
+timeout = 120 # optional: seconds to wait for a handshake or a reply before stopping the harness
+
+[copy] # optional: how `run` opens and closes its copy of the repo; without it, catchwire uses cp
+open = ["ovnfs", "new", "--name", "{name}"] # runs in the repo root and prints the copy's path
+close = ["ovnfs", "rm", "{name}"]
 ```
 
 The schema is `RepoConfig` in
 [`packages/catchwire/src/repo-config.ts`](../packages/catchwire/src/repo-config.ts). `catalogs`,
-`tests` and `command` are non-empty lists of non-empty strings. An unknown key is an error, so a
-typo fails instead of being ignored. `check` validates `command` only as such a list; `run` will
-spawn it.
+`tests`, `command`, `open` and `close` are non-empty lists of non-empty strings, and `timeout` is a
+positive number of seconds, 120 when it is left out. An unknown key is an error, so a typo fails
+instead of being ignored. `check` validates `command` only as such a list; `run` spawns it, as
+[Harness protocol](#harness-protocol) describes. `{name}` in `open` and `close` stands for the
+copy's name; [Copies](#copies) describes both commands.
 
 Globs follow `effect/Glob`: `*` stays within one path segment, `**` matches any number of
 segments, `{a,b}` picks alternatives, and wildcards skip names that start with `.`. A catalog glob
@@ -112,8 +125,8 @@ a table named `__proto__` into `Object.prototype`. If `toml-eslint-parser` rejec
 Catalogs are data rather than code, so `catchwire diff` can read an old catalog with
 `git show base:path`, and repos in any language can write them.
 
-catchwire has no "area" concept. Later commands select mutants by source path, and keep
-`--shard i/n` to split a run across machines.
+catchwire has no "area" concept. `run` selects mutants by the path of their catalog, and
+`--shard i/n` splits a run across machines; see [`catchwire run`](#catchwire-run).
 
 ### Edits
 
@@ -197,47 +210,184 @@ Problems found:
   that does not exist;
 - a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
 
-## Harness protocol (sketch, PR 2)
+## `catchwire run`
 
-A harness is an executable. The core spawns one per worker copy of the source and talks to it in
-JSON lines on stdin and stdout, the way go-plugin and LSP servers work. The core knows only the
-protocol, so a harness can be written in any language.
+`run` runs the mutants of every catalog, or of the catalogs under the paths it is given, in a copy
+of the repo. It prints one verdict per mutant in the form `check` uses for problems, then a
+summary. The command is in
+[`packages/catchwire/src/run-command.ts`](../packages/catchwire/src/run-command.ts).
 
 ```text
-harness → core  {"catchwire": 1}                       # handshake; on a version mismatch the core stops with a clear error
-core → harness  {"id": 7, "run": {"test": "src/add.test.ts", "title": "adds",
-                 "changed": ["src/add.ts"], "timeoutMs": 4000}}
-harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 12}
+$ catchwire run
+mutants/add.toml:2: "add returns the sum": caught (assertion)
+mutants/add.toml:9: "add ignores the order of its arguments": survived (every test passed)
+mutants/add.toml:16: "add has a test for zero": empty (no test matches the catcher's title)
+mutants/add.toml:23: "add runs under the other harness": broken (on the unmutated source, the harness exited with code 3 before its handshake)
+  cannot start: no runtime
+4 mutants tested in 1.5s: 1 caught, 1 survived, 1 empty, 1 broken
+$ echo $?
+1
 ```
 
-A harness reports only what the test did: `status` is one of `passed`, `failed`, `skipped`, or
-`not-found`. It reports no verdict.
+The line under a broken verdict is the end of the harness's stderr, indented by two spaces; a
+verdict line itself starts with the catalog path and the line of the mutant's `id`. When `git
+status` shows uncommitted changes, the summary ends with `; the working tree has uncommitted
+changes, and the run included them`.
 
-## Verdicts (sketch, PR 2)
+A run goes in this order:
 
-The core decides every verdict, so a third-party harness cannot change the rules. A run starts with
-a baseline: every catcher runs on the unmutated source and must pass, and a catcher that does not
-stops the run before any mutant is applied. Then each mutant is applied, its catcher runs, and the
-source is restored:
+1. It reads `catchwire.toml`. A path argument with no catalog under it, or one that leaves the
+   repo, is a usage error.
+2. It closes the copies that dead runs left behind, and opens its own copy of the repo as it is,
+   uncommitted and untracked files included (see [Copies](#copies)).
+3. It applies every `check` rule to the copy. Problems print exactly as `check` prints them, and
+   the run exits 1 without running a test.
+4. Baseline: each catcher of the selected mutants runs once on the unmutated source. A catcher
+   that fails stops the run before any mutant is applied:
 
-| Harness report with the mutant applied                           | Verdict                        |
-| ---------------------------------------------------------------- | ------------------------------ |
-| `failed`                                                         | caught                         |
-| `passed`                                                         | survived                       |
-| `not-found`, or `skipped`                                        | empty: the catcher ran no test |
-| no report: the harness crashed, broke the protocol, or timed out | broken                         |
+   ```text
+   src/add.test.ts: "adds two numbers": fails on the unmutated source (assertion)
+   1 catcher fails on the unmutated source, so catchwire applied no mutant
+   ```
 
-PR 2 settles the exact mapping with the protocol.
+   A catcher that runs no test, or whose harness breaks, gives its mutants that verdict without
+   applying them (see [Verdicts](#verdicts)).
 
-## Compile-diagnostic catchers (sketch, PR 3)
+5. For each mutant in catalog order, catchwire starts the catcher's harness if none is running,
+   so a harness never loads mutated source. Then it writes the mutated files into the copy, sends
+   the run request, and writes the original text back. `mutantVerdict` in
+   [`mutant-run.ts`](../packages/catchwire/src/mutant-run.ts) holds this step.
+6. It stops every harness and closes the copy. Ctrl-C does the same, and the run exits 130.
+
+`catchwire run packages/protocol` runs the catalogs whose path is under `packages/protocol`. A path
+names a directory or a catalog file, and `.` names the whole repo. `--shard <index>/<count>`, such
+as `--shard 2/4`, runs one part of the selected mutants: catchwire groups the mutants by catcher,
+in catalog order, and deals the groups round-robin, so a catcher's mutants share one shard and its
+baseline runs once. A shard that holds no mutant exits 0. `catalogFilter`, `parseShard` and
+`shardOf` in [`selection.ts`](../packages/catchwire/src/selection.ts) hold these rules, ported
+from pico's `scripts/mutate-shard.ts`.
+
+| Exit code | Meaning                                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every selected mutant is caught, or the shard holds no mutant                                                                                                                          |
+| 1         | a mutant survived, is empty or is broken; a catcher fails on the unmutated source; or `check` found a problem                                                                          |
+| 2         | no mutant ran: a usage error, a `catchwire.toml` problem as in `check`, a copy that could not be opened, a harness that speaks another protocol version, or a failure inside catchwire |
+| 130       | the run was interrupted                                                                                                                                                                |
+
+### Copies
+
+catchwire never writes the working tree. It runs every mutant in one copy of the repo; PR 5 makes
+that one copy per worker. A copy is named `catchwire-<pid>-<n>`.
+
+- Without `[copy]`, catchwire copies the repo into `$TMPDIR/catchwire-<pid>-<n>`: first with
+  `cp -cR`, which clones files on APFS; then with `cp -R --reflink=auto`, which clones them on
+  btrfs and XFS; then with plain `cp -R`. It closes the copy with `rm -rf`. The system temp
+  directory keeps the copy out of the repo's test and lint globs.
+- With `[copy]`, catchwire runs `open` in the repo root and takes the trimmed stdout as the copy's
+  path, then runs `close` in the repo root to remove it. `{name}` in either command stands for the
+  copy's name. With ovnfs, `ovnfs new` copies the folder as it is, uncommitted and untracked files
+  and `node_modules` included, and it forks an ovnfs checkout in place of copying it.
+
+A run that is killed cannot close its copy, so each run records its copies in a ledger:
+`$TMPDIR/catchwire-copies/<name>.json`, one file per open copy, written to a temporary file and
+renamed into place. An entry holds the run's pid, the copy's name, and the close command with the
+directory to run it in. Before it opens its own copy, a run closes the copy of every entry whose
+pid `ps` no longer finds, then deletes the entry; it never touches an entry of a live run. The
+ledger is in [`copy-ledger.ts`](../packages/catchwire/src/copy-ledger.ts), and the copies in
+[`repo-copy.ts`](../packages/catchwire/src/repo-copy.ts).
+
+## Harness protocol
+
+A harness is an executable that runs catchers for one test framework. The core spawns it in the
+copy's root and talks to it in JSON lines on stdin and stdout, the way go-plugin and LSP servers
+work. The core knows only the protocol, so a harness can be written in any language. The messages
+are the Effect Schemas `Handshake`, `RunRequest` and `RunReply` in
+[`packages/protocol/src/protocol.ts`][protocol], beside `protocolVersion`; the core's side is
+[`packages/catchwire/src/harness-process.ts`](../packages/catchwire/src/harness-process.ts).
+
+```text
+harness → core  {"catchwire": 1}
+core → harness  {"id": 7, "run": {"test": "src/add.test.ts", "title": "adds", "changed": ["src/add.ts"], "timeoutMs": 120000}}
+harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412}
+```
+
+- Each message is one JSON object on one line. A harness writes only protocol lines to stdout and
+  anything else to stderr.
+- The harness writes the handshake first. A handshake with another version stops the whole run
+  with exit code 2. A first line that is not a handshake, an exit before it, or no handshake
+  within the timeout makes the run that needed the harness broken.
+- The core sends one request at a time and sends the next only after the reply, which echoes the
+  request's `id`.
+- `test` is the catcher's test path, relative to the harness's working directory. `changed` lists
+  the files the mutant edited, and is `[]` on the unmutated source. `timeoutMs` is how long the
+  core waits for the reply before it stops the harness.
+- `title` matches literally, never as a pattern: the harness runs every test of `test` whose full
+  name contains `title`. For vitest the full name is the one its JUnit report prints, such as
+  `describe > title`.
+- `status` is `passed` when the matching tests ran and passed, `failed` when one failed,
+  `skipped` when matching tests exist but none ran, and `not-found` when no test matches. `failed`
+  carries `reason`: `assertion`, `thrown`, or `timeout` when the framework's own test timeout
+  fired. `ms` is how long the run took. A harness reports what the test did and never a verdict.
+- Both sides ignore fields they do not know; a change of meaning bumps the version.
+- The protocol has no error message. A harness that cannot run a request writes why to stderr and
+  exits. The core captures the harness's stderr, shows its last 20 lines only under a broken
+  verdict, and starts a fresh harness for the next run.
+- The core starts each harness in its own process group. When a reply is late, or the run is
+  interrupted, it sends SIGTERM to the whole group and SIGKILL one second later. A reply that is
+  not a reply, or one to another `id`, breaks the harness the same way. At the end of a run the
+  core closes stdin; a harness exits at the end of its stdin, and the core kills the group after
+  one second. The core closes stdin only between requests, so a harness may stop a running test
+  when its stdin closes.
+
+### `catchwire-command`
+
+[`packages/harness-command`](../packages/harness-command) is the harness for frameworks that run
+one test per process and write a JUnit report. `catchwire-command vitest [-- <launcher>...]` is its
+vitest preset, in [`vitest-preset.ts`](../packages/harness-command/src/vitest-preset.ts). For each
+request it runs
+
+```text
+<launcher> <copy>/<test> --testNamePattern=<title with regex characters escaped> --reporter=junit --outputFile.junit=<temporary file>
+```
+
+The launcher defaults to `vitest run`, found through `node_modules/.bin` the way package scripts
+find it; a repo that starts vitest another way names its launcher, such as
+`-- bun --bun run vitest run`. The preset reads the status from the JUnit report, never from
+vitest's exit code. `AssertionError` is an `assertion`, `TestTimeoutError` and `HookTimeoutError`
+are a `timeout`, and any other error is `thrown`. When the test file fails to load, or vitest exits
+non-zero without a failed test, the preset writes vitest's error to stderr and exits, so the run is
+broken; pico's tool counts both as errors too. vitest runs in the harness's process group, so the
+core's group kill reaches its workers.
+
+## Verdicts
+
+The core decides every verdict, so a third-party harness cannot change the rules. `verdictOf` in
+[`packages/catchwire/src/verdict.ts`](../packages/catchwire/src/verdict.ts) maps a reply to a
+verdict:
+
+| Catcher on the unmutated source | Catcher with the mutant applied | Verdict                                       |
+| ------------------------------- | ------------------------------- | --------------------------------------------- |
+| `failed`                        | not run                         | none: the run stops before any mutant, exit 1 |
+| `skipped` or `not-found`        | not run                         | empty                                         |
+| broken                          | not run                         | broken                                        |
+| `passed`                        | `failed`, with its reason       | caught                                        |
+| `passed`                        | `passed`                        | survived                                      |
+| `passed`                        | `skipped` or `not-found`        | empty                                         |
+| `passed`                        | broken                          | broken                                        |
+
+Broken means the harness crashed, broke the protocol, or did not reply within its timeout. A test
+framework's own timeout, such as vitest's 5 seconds, is `failed` with reason `timeout` and counts
+as caught, as in pico's tool.
+
+## Compile-diagnostic catchers (sketch, PR 4)
 
 Some behaviors are pinned by the type checker rather than by a test: pico has about 100 such
-mutants. PR 3 adds a catcher kind whose harness runs a compiler (tsc, `cargo check
+mutants. PR 4 adds a catcher kind whose harness runs a compiler (tsc, `cargo check
 --message-format=json`) and reports diagnostics with file and line. The core counts such a mutant
 as caught only when an error lands on the line the catcher pins. The schema in this design has no
-such catcher yet; pico's typecheck catchers wait for PR 3.
+such catcher yet; pico's typecheck catchers wait for PR 4.
 
-## Parallel workers and `--json` (sketch, PR 4)
+## Parallel workers and `--json` (sketch, PR 5)
 
 Each worker gets its own copy of the source and its own harness process, so harnesses never see
 parallelism. `catchwire run --json` prints one result per mutant with `outcome`, `reason`
@@ -252,25 +402,31 @@ shipyard config.
 
 ## Plan
 
-| PR  | Lands                                                                                                                                                                                                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                                                                                                                             |
-| 2   | `catchwire run`, the protocol package, `harness-command` with vitest through JUnit, `catchwire changed <base>`, and catchwire's own catalog: pico's 110 mutants of `scripts/mutants/mutate*.ts`, ported to TOML; from here catchwire tests itself |
-| 3   | a nextest preset and compile-diagnostic catchers                                                                                                                                                                                                  |
-| 4   | one source copy per worker in parallel, and `--json` results                                                                                                                                                                                      |
-| 5   | the persistent vitest harness                                                                                                                                                                                                                     |
-| 6   | `catchwire diff <base> <head>`: added, removed, and renamed mutant ids                                                                                                                                                                            |
+| PR  | Lands                                                                                                                                                                 |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                                                 |
+| 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, catchwire's own catalog of the behaviors this PR adds, and shipyard's `mutate` command |
+| 3   | `catchwire changed <base>`, and catalog entries for the behaviors of `check`                                                                                          |
+| 4   | a nextest preset and compile-diagnostic catchers                                                                                                                      |
+| 5   | one source copy per worker in parallel, and `--json` results                                                                                                          |
+| 6   | the persistent vitest harness                                                                                                                                         |
+| 7   | `catchwire diff <base> <head>`: added, removed, and renamed mutant ids                                                                                                |
 
 ## Toolchain
 
 - `bun run fmt:check`: oxfmt.
 - `bun run lint`: oxlint with the rules in [`.oxlintrc.json`](../.oxlintrc.json) (correctness, no
   `any`, no non-null assertion, kebab-case file names, no import cycles, no `effect` barrel imports,
-  and no `vi.mock`, `vi.spyOn` or `toHaveBeenCalled*` in tests), then
-  [`scripts/check-line-caps.ts`](../scripts/check-line-caps.ts): 300 lines per source file and 600
-  per test file, blank lines not counted.
+  no harness import in the core, and no `vi.mock`, `vi.spyOn` or `toHaveBeenCalled*` in tests),
+  then [`scripts/check-line-caps.ts`](../scripts/check-line-caps.ts): 300 lines per source file and
+  600 per test file, blank lines not counted, then
+  [`scripts/check-package-deps.ts`](../scripts/check-package-deps.ts).
 - `bun run typecheck`: `effect-tsgo tsc` with the Effect diagnostics in
   [`tsconfig.json`](../tsconfig.json).
 - `bun run test:all`: vitest with `@effect/vitest`.
+- `bun run catchwire run`: catchwire runs its own catalog,
+  [`mutants/*.toml`](../mutants), named by [`catchwire.toml`](../catchwire.toml), with the
+  catchwire and the harness of the checkout it runs in.
 
-[`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these four commands for shipyard.
+[`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these five commands for shipyard; the
+last is its `mutate` command.
