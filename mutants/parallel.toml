@@ -66,6 +66,20 @@ replace = "? {} : {}),"
 catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "prints one object per mutant in catalog order, then the summary" }
 
 [[mutant]]
+id = "a mutant's JSON object names its diagnostic catcher's pinned lines"
+file = "packages/catchwire/src/json-report.ts"
+find = 'catcher: catcherOf(entry, "with lines"),'
+replace = 'catcher: catcherOf(entry, "without lines"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "names a diagnostic catcher's pinned lines in a mutant, not in a baseline" }
+
+[[mutant]]
+id = "a baseline's JSON object names no pinned lines"
+file = "packages/catchwire/src/json-report.ts"
+find = 'catcher: catcherOf(entry, "without lines"),'
+replace = 'catcher: catcherOf(entry, "with lines"),'
+catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "names a diagnostic catcher's pinned lines in a mutant, not in a baseline" }
+
+[[mutant]]
 id = "the JSON summary counts each outcome"
 file = "packages/catchwire/src/json-report.ts"
 find = 'caught: tally("caught"),'

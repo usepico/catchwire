@@ -195,6 +195,63 @@ describe("catchwire run --json", () => {
       }),
     );
 
+    it.effect("names a diagnostic catcher's pinned lines in a mutant, not in a baseline", () =>
+      Effect.gen(function* () {
+        const pinned = (diagnostics: string, file: string, find: string, replace: string) => ({
+          "catchwire.toml": fakeConfig(),
+          "harness.cjs": fakeHarness,
+          "diagnostics.txt": diagnostics,
+          "checks/a.txt": "first\npinned\n",
+          "lib/b.txt": "other\n",
+          "mutants/fake.toml": `[[mutant]]
+id = "a diagnostic on the pinned line catches"
+file = "${file}"
+find = "${find}"
+replace = "${replace}"
+catcher = { test = "checks/a.txt", harness = "fake", lines = ["pinned"] }
+`,
+        });
+        const catcher = { harness: "fake", test: "checks/a.txt" };
+        const caught = yield* runJson(
+          pinned("none\n", "diagnostics.txt", "none", "checks/a.txt:2"),
+          ["run", "--jobs", "2"],
+        );
+        expect(caught).toMatchObject({ code: 0, stderr: "", human: { code: 0 } });
+        expect(caught.objects).toStrictEqual([
+          {
+            ...header,
+            kind: "mutant",
+            catalog: "mutants/fake.toml",
+            line: 2,
+            id: "a diagnostic on the pinned line catches",
+            file: "diagnostics.txt",
+            catcher: { ...catcher, lines: ["pinned"] },
+            outcome: "caught",
+            reason: "diagnostic",
+            detail: "diagnostic",
+            ms: expect.any(Number),
+          },
+          summary({ mutants: 1, caught: 1 }),
+        ]);
+        const failing = yield* runJson(pinned("checks/a.txt:2\n", "lib/b.txt", "other", "x"), [
+          "run",
+          "--jobs",
+          "2",
+        ]);
+        expect(failing).toMatchObject({ code: 1, stderr: "", human: { code: 1 } });
+        expect(failing.objects).toStrictEqual([
+          {
+            ...header,
+            kind: "baseline",
+            catcher,
+            reason: "diagnostic",
+            diagnostic: { file: "checks/a.txt", line: 2, message: "error FAKE1: declared" },
+          },
+          summary({ failing: 1 }),
+        ]);
+      }),
+    );
+
     it.effect("catchwire changed --json prints the source files with no mutant, then the run", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo({
