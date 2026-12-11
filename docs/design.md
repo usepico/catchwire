@@ -423,34 +423,32 @@ group of its own does not outlive a core that was killed with SIGKILL.
 ```
 
 The launcher defaults to `cargo nextest run`; a repo that starts nextest another way names its
-launcher, such as `-- cargo +nightly nextest run`. The package manifest is the nearest
-`Cargo.toml` at or above the catcher's file that has a `[package]` table (`owningPackage`), and
-the package name is that table's `name`. The manifest locates the workspace, and `--package`
-selects the package even when it is the workspace's root package and its `default-members` name
-others, so only the package that holds the file runs, and two packages with a test titled `adds`
-never both run. The preset runs every test binary of that package; it does not narrow the
-run to the binary that holds the file, such as one integration test in `tests/`. The temporary tool
-config defines the profile `catchwire`, whose `junit.path` is a temporary file. nextest ranks a
-`--tool-config-file` below the repo's own `.config/nextest.toml`, so a repo needs no nextest config
-for catchwire, and its default profile, such as a `slow-timeout`, still applies. Its
-`default-filter` does not: a catcher names its test, so `--ignore-default-filter` keeps a filter
-that leaves out slow tests from hiding it. A repo that
-defines its own `[profile.catchwire]` outranks the preset's profile, including its `junit.path`. The title becomes
-nextest's contains matcher with every character other than a letter, a digit, `_` and `:` written
-as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
+launcher, such as `-- cargo +nightly nextest run`. The package manifest is the nearest `Cargo.toml`
+at or above the catcher's file that has a `[package]` table (`owningPackage`), and the package name
+is that table's `name`. The manifest locates the workspace, and `--package` selects the package even
+when it is the workspace's root package and its `default-members` name others, so only the package
+that holds the file runs, and two packages with a test titled `adds` never both run. The preset runs
+every test binary of that package; it does not narrow the run to the binary that holds the file,
+such as one integration test in `tests/`. The temporary tool config defines the profile `catchwire`,
+whose `junit.path` is a temporary file. nextest ranks a `--tool-config-file` below the repo's own
+`.config/nextest.toml`, so a repo needs no nextest config for catchwire, and its default profile,
+such as a `slow-timeout`, still applies. Its `default-filter` does not: a catcher names its test, so
+`--ignore-default-filter` keeps a filter that leaves out slow tests from hiding it. A repo that
+defines its own `[profile.catchwire]` outranks the preset's profile, including its `junit.path`. The
+title becomes nextest's contains matcher with every character other than a letter, a digit, `_` and
+`:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax.
 
 The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
 `assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`
 with a message of its own panics with that message and counts as `thrown`, and a `panic!` whose
-message starts with `assertion` counts as an `assertion`. nextest's own
-`slow-timeout` termination is a `timeout`, and any other failure is `thrown`. A title that matches
-no test, or only `#[ignore]` tests, is `not-found`: nextest reports neither, so the preset never
-replies `skipped`. nextest writes a report for every run that gets as far as running tests, one that
-matches no test included. When it writes none, as when the mutated crate does not compile, or
-exits non-zero with no failed test, the preset writes the end of cargo's output to stderr and
-exits, so the run is broken.
-When its stdin closes mid-run, the preset stops nextest the way the vitest preset stops vitest,
-and nextest stops the tests it started, each in a process group of its own. Both presets run their
+message starts with `assertion` counts as an `assertion`. nextest's own `slow-timeout` termination
+is a `timeout`, and any other failure is `thrown`. A title that matches no test, or only `#[ignore]`
+tests, is `not-found`: nextest reports neither, so the preset never replies `skipped`. nextest
+writes a report for every run that gets as far as running tests, one that matches no test included.
+When it writes none, as when the mutated crate does not compile, or exits non-zero with no failed
+test, the preset writes the end of cargo's output to stderr and exits, so the run is broken. When
+its stdin closes mid-run, the preset stops nextest the way the vitest preset stops vitest, and
+nextest stops the tests it started, each in a process group of its own. Both presets run their
 command and keep the end of its output through `runTestCommand` in
 [`test-command.ts`](../packages/harness-command/src/test-command.ts).
 
