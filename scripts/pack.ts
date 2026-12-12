@@ -14,6 +14,8 @@ const bins = {
 
 const staging = "dist/package";
 
+const sourceManifest = "packages/catchwire/package.json";
+
 const Fields = {
   name: Schema.String,
   version: Schema.String,
@@ -28,9 +30,9 @@ const PackedManifest = Schema.fromJsonString(
   Schema.Struct({ ...Fields, bin: Schema.Record(Schema.String, Schema.String) }),
 );
 
-class StepFailed extends Schema.TaggedError<StepFailed, { readonly brand: unique symbol }>()(
-  "StepFailed",
-  {},
+class PackFailed extends Schema.TaggedError<PackFailed, { readonly brand: unique symbol }>()(
+  "PackFailed",
+  { message: Schema.String },
 ) {}
 
 const step = (args: ReadonlyArray<string>, cwd?: string) =>
@@ -39,18 +41,19 @@ const step = (args: ReadonlyArray<string>, cwd?: string) =>
     const code = yield* spawner.exitCode(
       ChildProcess.make("bun", args, { cwd, stdout: "inherit", stderr: "inherit" }),
     );
-    if (code === 0) return;
-    yield* Console.error(`pack: bun ${args.join(" ")} exited with code ${code}`);
-    return yield* new StepFailed();
+    if (code !== 0)
+      return yield* new PackFailed({ message: `bun ${args.join(" ")} exited with code ${code}` });
   });
 
 const pack = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const source = yield* Effect.flatMap(
-    fs.readFileString("packages/catchwire/package.json"),
+    fs.readFileString(sourceManifest),
     Schema.decodeUnknownEffect(SourceManifest),
+  ).pipe(
+    Effect.mapError((error) => new PackFailed({ message: `${sourceManifest}: ${error.message}` })),
   );
-  yield* fs.remove("dist", { recursive: true, force: true });
+  yield* fs.remove(staging, { recursive: true, force: true });
   yield* fs.makeDirectory(`${staging}/bin`, { recursive: true });
   for (const [bin, entry] of Object.entries(bins))
     yield* step(["build", entry, "--target", "bun", "--outfile", `${staging}/bin/${bin}.js`]);
@@ -71,6 +74,10 @@ const pack = Effect.gen(function* () {
 });
 
 if (import.meta.main)
-  BunRuntime.runMain(pack.pipe(Effect.provide(BunServices.layer)), {
-    disableErrorReporting: true,
-  });
+  BunRuntime.runMain(
+    pack.pipe(
+      Effect.tapError((error) => Console.error(`pack: ${error.message}`)),
+      Effect.provide(BunServices.layer),
+    ),
+    { disableErrorReporting: true },
+  );

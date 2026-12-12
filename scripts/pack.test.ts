@@ -76,28 +76,34 @@ describe("pack", () => {
             bin: { catchwire: "bin/catchwire.js", "catchwire-command": "bin/catchwire-command.js" },
           });
           for (const bin of ["catchwire", "catchwire-command"]) {
-            const run = yield* output(
-              "bun",
-              ["--no-install", `package/bin/${bin}.js`, "--version"],
-              unpacked,
-            );
-            expect(run).toStrictEqual({
-              code: 0,
-              stdout: `${bin} v${source.version}\n`,
-              stderr: "",
-            });
+            const file = `${unpacked}/package/bin/${bin}.js`;
+            const shebangs = (yield* fs.readFileString(file))
+              .split("\n")
+              .filter((line) => line.startsWith("#!"));
+            expect(shebangs).toStrictEqual(["#!/usr/bin/env bun"]);
+            const version = { code: 0, stdout: `${bin} v${source.version}\n`, stderr: "" };
+            expect(
+              yield* output("bun", ["--no-install", file, "--version"], unpacked),
+            ).toStrictEqual(version);
+            expect(yield* output(file, ["--version"], unpacked)).toStrictEqual(version);
           }
         }).pipe(Effect.scoped),
     );
 
-    it.effect("rerunning replaces the tarball and leaves nothing from the run before", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const first = yield* packed;
-        yield* fs.writeFileString(`${root}/dist/package/bin/stale.js`, "");
-        const second = yield* packed;
-        expect(second.files).toStrictEqual(first.files);
-      }),
+    it.effect(
+      "rerunning replaces the tarball and leaves nothing from the run before, and other files in dist/ stay",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const unrelated = `${root}/dist/unrelated.txt`;
+          const first = yield* packed;
+          yield* fs.writeFileString(`${root}/dist/package/bin/stale.js`, "");
+          yield* fs.writeFileString(unrelated, "kept");
+          yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(unrelated)));
+          const second = yield* packed;
+          expect(second.files).toStrictEqual(first.files);
+          expect(yield* fs.exists(unrelated)).toBe(true);
+        }).pipe(Effect.scoped),
     );
   });
 });

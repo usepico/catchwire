@@ -22,6 +22,20 @@ catcher = { test = "scripts/pack.test.ts", title = "packs @usepico/catchwire wit
 [[mutant]]
 id = "rerunning pack replaces the tarball and leaves nothing from the run before"
 file = "scripts/pack.ts"
-find = 'yield* fs.remove("dist", { recursive: true, force: true });'
-replace = 'yield* fs.remove("dist/none", { recursive: true, force: true });'
-catcher = { test = "scripts/pack.test.ts", title = "rerunning replaces the tarball and leaves nothing from the run before" }
+find = 'yield* fs.remove(staging, { recursive: true, force: true });'
+replace = 'yield* fs.remove(`${staging}/none`, { recursive: true, force: true });'
+catcher = { test = "scripts/pack.test.ts", title = "rerunning replaces the tarball and leaves nothing from the run before, and other files in dist/ stay" }
+
+[[mutant]]
+id = "pack leaves files in dist/ other than its staged package alone"
+file = "scripts/pack.ts"
+find = 'yield* fs.remove(staging, { recursive: true, force: true });'
+replace = 'yield* fs.remove("dist", { recursive: true, force: true });'
+catcher = { test = "scripts/pack.test.ts", title = "rerunning replaces the tarball and leaves nothing from the run before, and other files in dist/ stay" }
+
+[[mutant]]
+id = "pack keeps the one shebang line each bin's source carries"
+file = "scripts/pack.ts"
+find = '"--target", "bun", "--outfile"'
+replace = '"--target", "bun", "--banner", "#!/usr/bin/env bun", "--outfile"'
+catcher = { test = "scripts/pack.test.ts", title = "packs @usepico/catchwire with both bins bundled, so the tarball runs with no dependencies" }
