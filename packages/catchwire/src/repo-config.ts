@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { place, type Problem, quoted } from "./problem.ts";
-import { RepoGlob } from "./repo-path.ts";
+import { RepoGlob, SelectGlobs } from "./repo-path.ts";
 import { issueFindings } from "./schema-issues.ts";
 import { parseToml } from "./toml-document.ts";
 import { utf8Text } from "./utf8-text.ts";
@@ -44,6 +44,7 @@ const RepoConfig = Schema.Struct({
   harness: Schema.Record(Schema.String, Harness),
   copy: Schema.optionalKey(Copy),
   changed: Schema.optionalKey(Changed),
+  select: Schema.optionalKey(Schema.Struct({ always: SelectGlobs })),
 });
 
 export type RepoConfig = typeof RepoConfig.Type;

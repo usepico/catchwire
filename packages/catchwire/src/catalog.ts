@@ -3,20 +3,28 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { CatalogMutant, fromCatalog, type Mutant } from "./mutant.ts";
 import type { Finding, Problem } from "./problem.ts";
+import { SelectGlobs } from "./repo-path.ts";
 import { issueFindings } from "./schema-issues.ts";
 import { type KeyPath, type LineOf, parseToml } from "./toml-document.ts";
 
-const CatalogTable = Schema.Struct({ mutant: Schema.Array(Schema.Unknown) });
+const Mutants = Schema.Struct({ mutant: Schema.Array(Schema.Unknown) });
+
+const Select = Schema.Struct({ select: Schema.optionalKey(SelectGlobs) });
 
 const options = { onExcessProperty: "error", errors: "all" } as const;
-const checkTable = Schema.decodeUnknownResult(CatalogTable, options);
-const decodeTable = Schema.decodeUnknownResult(CatalogTable, { errors: "all" });
+const checkTable = Schema.decodeUnknownResult(
+  Schema.Struct({ ...Mutants.fields, ...Select.fields }),
+  options,
+);
+const decodeTable = Schema.decodeUnknownResult(Mutants, { errors: "all" });
+const decodeSelect = Schema.decodeUnknownResult(Select);
 const decodeMutant = Schema.decodeUnknownResult(CatalogMutant, options);
 
 export interface Catalog {
   readonly path: string;
   readonly lineOf: LineOf;
   readonly problems: ReadonlyArray<Problem>;
+  readonly select: ReadonlyArray<string>;
   readonly entries: ReadonlyArray<Result.Result<Mutant, ReadonlyArray<Problem>>>;
 }
 
@@ -27,6 +35,7 @@ export const unreadableCatalog = (path: string, message: string): Catalog => ({
   path,
   lineOf: () => undefined,
   problems: [{ file: path, message }],
+  select: [],
   entries: [],
 });
 
@@ -54,6 +63,7 @@ export const parseCatalog = (path: string, text: string): Catalog => {
   const { value, lineOf } = parsed.success;
   const checked = checkTable(value);
   const table = decodeTable(value);
+  const select = decodeSelect(value);
   return {
     path,
     lineOf,
@@ -64,6 +74,7 @@ export const parseCatalog = (path: string, text: string): Catalog => {
           message,
         }))
       : [],
+    select: Result.isSuccess(select) ? (select.success.select ?? []) : [],
     entries: (Result.isSuccess(table) ? table.success.mutant : []).map((raw, index) =>
       Result.mapBoth(decodeMutant(raw), {
         onSuccess: fromCatalog,

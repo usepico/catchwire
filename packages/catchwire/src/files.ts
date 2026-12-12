@@ -19,6 +19,7 @@ export interface Files {
   readonly root: string;
   readonly sources: ReadonlyMap<RepoPath, Source>;
   readonly tests: ReadonlyMap<RepoPath, TestFile>;
+  readonly matchedGlobs: ReadonlySet<string>;
 }
 
 const cannotRead = (error: PlatformError.PlatformError): Unusable => ({
@@ -122,14 +123,44 @@ const statesOf = <A, R>(
     (entries) => new Map(entries),
   );
 
-export const repoFiles = (root: string, sources: Iterable<RepoPath>, tests: Iterable<RepoPath>) =>
+export const globFiles = (root: string, pattern: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const paths = yield* Path.Path;
+    const path = yield* Path.Path;
+    return yield* Effect.filter(yield* fs.glob(pattern, { root }), (found) =>
+      fs.stat(path.join(root, found)).pipe(
+        Effect.map((info) => info.type === "File"),
+        Effect.orElseSucceed(() => true),
+      ),
+    );
+  });
+
+const matching = (root: string, globs: Iterable<string>) =>
+  Effect.map(
+    Effect.filter(
+      new Set(globs),
+      (glob) => Effect.map(globFiles(root, glob), (found) => found.length > 0),
+      { concurrency: 8 },
+    ),
+    (matched) => new Set(matched),
+  );
+
+export const repoFiles = (
+  root: string,
+  paths: {
+    readonly sources: Iterable<RepoPath>;
+    readonly tests: Iterable<RepoPath>;
+    readonly globs: Iterable<string>;
+  },
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const realRoot = yield* fs.realPath(root);
     return yield* Effect.all({
       root: Effect.succeed(realRoot),
-      sources: statesOf(sources, (path) => source(realRoot, paths.join(root, path))),
-      tests: statesOf(tests, (path) => testFile(realRoot, paths.join(root, path))),
+      sources: statesOf(paths.sources, (file) => source(realRoot, path.join(root, file))),
+      tests: statesOf(paths.tests, (file) => testFile(realRoot, path.join(root, file))),
+      matchedGlobs: matching(root, paths.globs),
     });
   });

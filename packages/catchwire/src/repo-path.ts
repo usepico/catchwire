@@ -19,27 +19,37 @@ export const normalizedPath = (path: string): string => {
 export const isOutsideRoot = (path: string): boolean =>
   path === ".." || path.startsWith("../") || path.startsWith("/");
 
-const absolute = (path: string): string | undefined =>
+const absolute = (path: string, written = path): string | undefined =>
   path.startsWith("/")
-    ? `${quoted(path)} is an absolute path; write it relative to the repo root`
+    ? `${quoted(written)} is an absolute path; write it relative to the repo root`
     : undefined;
 
 const pathProblem = (path: string): string | undefined =>
   absolute(path) ??
   (isOutsideRoot(normalizedPath(path)) ? `${quoted(path)} is outside the repository` : undefined);
 
-const globProblem = (pattern: string): string | undefined => {
-  const problem = absolute(pattern);
+const globProblem = (pattern: string, written = pattern): string | undefined => {
+  const problem = absolute(pattern, written);
   if (problem !== undefined) return problem;
   try {
     PathFilter.fromInput([pattern]);
     return undefined;
   } catch {
-    return `${quoted(pattern)} has a ".." segment or an escaped "/"; write it relative to the repo root`;
+    return `${quoted(written)} has a ".." segment or an escaped "/"; write it relative to the repo root`;
   }
 };
 
-export const RepoGlob = Schema.NonEmptyString.check(Schema.makeFilter(globProblem));
+export const RepoGlob = Schema.NonEmptyString.check(
+  Schema.makeFilter((pattern) => globProblem(pattern)),
+);
+
+export const isExclusion = (glob: string): boolean => glob.startsWith("!");
+
+export const SelectGlobs = Schema.Array(
+  Schema.NonEmptyString.check(
+    Schema.makeFilter((glob) => globProblem(isExclusion(glob) ? glob.slice(1) : glob, glob)),
+  ),
+).check(Schema.isMinLength(1));
 
 export const RepoPath = Schema.NonEmptyString.check(Schema.makeFilter(pathProblem)).pipe(
   Schema.decodeTo(Schema.String.pipe(Schema.brand("RepoPath")), {

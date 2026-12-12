@@ -71,6 +71,8 @@ const SummaryLine = Schema.Struct({
   uncommitted: Schema.Boolean,
   gained: Schema.optionalKey(Schema.Int),
   unmutated: Schema.optionalKey(Schema.Int),
+  changed: Schema.optionalKey(Schema.Int),
+  selected: Schema.optionalKey(Schema.Int),
 });
 
 export const JsonLine = Schema.Union([

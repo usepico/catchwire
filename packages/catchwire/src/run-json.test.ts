@@ -285,16 +285,26 @@ catcher = { test = "checks/a.txt", harness = "fake", lines = ["pinned"] }
             detail: "assertion",
             ms: expect.any(Number),
           },
-          summary({ mutants: 1, caught: 1, gained: 1, unmutated: 1, uncommitted: true }),
+          summary({
+            mutants: 1,
+            caught: 1,
+            gained: 1,
+            unmutated: 1,
+            changed: 1,
+            selected: 0,
+            uncommitted: true,
+          }),
         ]);
         const quiet = yield* branchedRepo(
           fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
         );
         const nothing = yield* runJson(quiet, ["changed", "main", "--jobs", "2"]);
         expect(nothing).toMatchObject({ code: 0, stderr: "" });
-        expect(nothing.objects).toStrictEqual([summary({ gained: 0, unmutated: 0 })]);
+        expect(nothing.objects).toStrictEqual([
+          summary({ gained: 0, unmutated: 0, changed: 0, selected: 0 }),
+        ]);
         expect(nothing.human.stdout).toBe(
-          "no source file gained code since main and no mutant was added or changed, so there is nothing to check\n",
+          "no source file gained code since main, no mutant was added or changed, and no changed file selects a mutant, so there is nothing to check\n",
         );
       }),
     );

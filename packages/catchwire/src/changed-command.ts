@@ -8,10 +8,12 @@ import { addedMutants, codeRule, sourceRule, uncovered } from "./changed-rules.t
 import { addedLines, catalogsAt, changeSince } from "./git-change.ts";
 import { shownPath } from "./problem.ts";
 import { printJson } from "./json-report.ts";
+import { pathSelected } from "./path-selection.ts";
 import { checkRepo, ProblemsFound } from "./repo-check.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
 import { jobsFlag, jsonFlag, reporterOf, runMutants } from "./run-command.ts";
 import { RunFailed } from "./run-workers.ts";
+import type { Planned } from "./selection.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -22,14 +24,17 @@ const dirtyNote = (dirty: boolean): string =>
 const uncoveredLine = (path: string): string =>
   `${shownPath(path)}: gained code, and no added or changed mutant names it as its file`;
 
-const changedSummary = (
-  base: string,
-  counts: { readonly gained: number; readonly uncovered: number; readonly added: number },
-  dirty: boolean,
-): string =>
-  counts.gained === 0 && counts.added === 0
-    ? `no source file gained code since ${base} and no mutant was added or changed, so there is nothing to check${dirtyNote(dirty)}`
-    : `${count(counts.gained, "source file")} gained code since ${base}${counts.uncovered === 0 ? "" : `, ${counts.uncovered} with no added or changed mutant`}; ${count(counts.added, "mutant")} added or changed${dirtyNote(dirty)}`;
+interface Counts {
+  readonly gained: number;
+  readonly unmutated: number;
+  readonly changed: number;
+  readonly selected: number;
+}
+
+const changedSummary = (base: string, counts: Counts, dirty: boolean): string =>
+  counts.gained === 0 && counts.changed === 0 && counts.selected === 0
+    ? `no source file gained code since ${base}, no mutant was added or changed, and no changed file selects a mutant, so there is nothing to check${dirtyNote(dirty)}`
+    : `${count(counts.gained, "source file")} gained code since ${base}${counts.unmutated === 0 ? "" : `, ${counts.unmutated} with no added or changed mutant`}; ${count(counts.changed, "mutant")} added or changed, ${counts.selected} selected by changed files${dirtyNote(dirty)}`;
 
 const changed = (options: {
   readonly base: string;
@@ -64,28 +69,28 @@ const changed = (options: {
       gained.map(({ to }) => to),
       added,
     );
-    const reporter = reporterOf(json, {
-      started,
-      dirty,
-      jobs,
-      changed: { gained: gained.length, unmutated: missing.length },
-    });
+    const keyOf = ({ catalog, mutant }: Planned) => `${catalog}\0${mutant.id}`;
+    const addedKeys = new Set(added.map(keyOf));
+    const selected = pathSelected(head, config.select?.always ?? [], change.paths).filter(
+      (planned) => !addedKeys.has(keyOf(planned)),
+    );
+    const counts: Counts = {
+      gained: gained.length,
+      unmutated: missing.length,
+      changed: added.length,
+      selected: selected.length,
+    };
+    const reporter = reporterOf(json, { started, dirty, jobs, changed: counts });
     if (json)
       for (const path of missing) yield* printJson({ catchwire: 1, kind: "unmutated", file: path });
     else {
       for (const path of missing) yield* Console.log(uncoveredLine(path));
-      yield* Console.log(
-        changedSummary(
-          base,
-          { gained: gained.length, uncovered: missing.length, added: added.length },
-          dirty,
-        ),
-      );
+      yield* Console.log(changedSummary(base, counts, dirty));
     }
-    if (added.length > 0) {
-      const keys = new Set(added.map(({ catalog, mutant }) => `${catalog}\0${mutant.id}`));
+    if (added.length + selected.length > 0) {
+      const keys = new Set([...addedKeys, ...selected.map(keyOf)]);
       yield* runMutants(config, lineOf, {
-        selects: ({ catalog, mutant }) => keys.has(`${catalog}\0${mutant.id}`),
+        selects: (planned) => keys.has(keyOf(planned)),
         shard: Option.none(),
         jobs,
         reporter,
@@ -106,6 +111,6 @@ export const changedCommand = Command.make(
   changed,
 ).pipe(
   Command.withDescription(
-    `Check the change since the merge base of <base> and HEAD, uncommitted files included: each source file that gained code ([changed] in ${configFile}) needs an added or changed mutant, and those mutants run as in catchwire run.`,
+    `Check the change since the merge base of <base> and HEAD, uncommitted files included: each source file that gained code ([changed] in ${configFile}) needs an added or changed mutant, and those mutants run as in catchwire run, with the existing mutants the changed files select.`,
   ),
 );

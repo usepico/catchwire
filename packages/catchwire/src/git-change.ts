@@ -36,21 +36,26 @@ export interface Touched {
 const nul = (text: string): ReadonlyArray<string> =>
   text.split("\0").filter((field) => field !== "");
 
-const touched = (nameStatus: string): ReadonlyArray<Touched> => {
+interface Difference extends Touched {
+  readonly from: string;
+  readonly deleted: boolean;
+}
+
+const differences = (nameStatus: string): ReadonlyArray<Difference> => {
   const fields = [...nul(nameStatus)];
-  const files: Touched[] = [];
+  const found: Difference[] = [];
   while (fields.length > 1) {
     const [status = "", path = ""] = fields.splice(0, 2);
-    if (status.startsWith("R")) files.push({ from: path, to: fields.shift() ?? "" });
-    else if (status !== "D") files.push({ from: path, to: path });
+    const to = status.startsWith("R") ? (fields.shift() ?? "") : path;
+    found.push({ from: path, to, deleted: status === "D" });
   }
-  return files;
+  return found;
 };
 
 export const changeSince = (base: string, head?: string) =>
   Effect.gen(function* () {
     const since = (yield* git(["merge-base", base, head ?? "HEAD"])).trim();
-    const tracked = touched(
+    const tracked = differences(
       yield* git([
         "diff",
         "-z",
@@ -67,7 +72,11 @@ export const changeSince = (base: string, head?: string) =>
         : [];
     return {
       since,
-      files: [...tracked, ...untracked.map((to) => ({ from: undefined, to }))],
+      files: [
+        ...tracked.filter(({ deleted }) => !deleted).map(({ from, to }) => ({ from, to })),
+        ...untracked.map((to) => ({ from: undefined, to })),
+      ],
+      paths: [...new Set([...tracked.flatMap(({ from, to }) => [from, to]), ...untracked])],
     };
   });
 

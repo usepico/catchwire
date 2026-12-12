@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { RepoPath } from "./repo-path.ts";
+import { RepoPath, SelectGlobs } from "./repo-path.ts";
 import type { KeyPath } from "./toml-document.ts";
 
 const Edit = Schema.Struct({
@@ -28,6 +28,7 @@ export const CatalogMutant = Schema.Struct({
   replace: Schema.String,
   also: Schema.optionalKey(Schema.Array(Edit)),
   catcher: CatalogCatcher,
+  select: Schema.optionalKey(SelectGlobs),
 });
 
 export interface Edit {
@@ -58,7 +59,10 @@ export interface Mutant {
   readonly id: string;
   readonly edits: readonly [Edit, ...ReadonlyArray<Edit>];
   readonly catcher: Catcher;
+  readonly select: ReadonlyArray<string>;
 }
+
+export const identityOf = ({ id, edits, catcher }: Mutant) => ({ id, edits, catcher });
 
 export const fromCatalog = ({
   id,
@@ -67,6 +71,7 @@ export const fromCatalog = ({
   replace,
   also = [],
   catcher,
+  select = [],
 }: typeof CatalogMutant.Type): Mutant => ({
   id,
   edits: [
@@ -74,4 +79,5 @@ export const fromCatalog = ({
     ...also.map((edit, index) => ({ ...edit, at: ["also", index], file: edit.file ?? file })),
   ],
   catcher: catcherOf(catcher),
+  select,
 });

@@ -32,7 +32,7 @@ export const parseShard = (text: string): Shard | undefined => {
 
 const decodePath = Schema.decodeUnknownResult(RepoPath);
 
-const isUnder = (file: string, directory: string): boolean =>
+export const isUnder = (file: string, directory: string): boolean =>
   directory === "." || file === directory || file.startsWith(`${directory}/`);
 
 export const catalogFilter = (
