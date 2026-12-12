@@ -39,9 +39,10 @@ const packed = Effect.gen(function* () {
     fs.readFileString(`${root}/packages/catchwire/package.json`),
     Schema.decodeUnknownEffect(Manifest),
   );
+  const tarball = `${root}/dist/usepico-catchwire-${source.version}.tgz`;
+  yield* fs.remove(tarball, { force: true });
   const result = yield* output("bun", ["run", "pack"]);
   expect(result.code, result.stderr).toBe(0);
-  const tarball = `${root}/dist/usepico-catchwire-${source.version}.tgz`;
   const listing = yield* output("tar", ["-tzf", tarball]);
   return { source, tarball, files: listing.stdout.split("\n").filter(Boolean).toSorted() };
 });
