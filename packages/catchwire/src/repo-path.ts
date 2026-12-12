@@ -16,6 +16,9 @@ export const normalizedPath = (path: string): string => {
   return rooted ? `/${joined}` : joined || ".";
 };
 
+export const isUnder = (file: string, directory: string): boolean =>
+  directory === "." || file === directory || file.startsWith(`${directory}/`);
+
 export const isOutsideRoot = (path: string): boolean =>
   path === ".." || path.startsWith("../") || path.startsWith("/");
 

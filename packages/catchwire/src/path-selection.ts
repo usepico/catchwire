@@ -1,8 +1,8 @@
 import type { Catalog } from "./catalog.ts";
 import { matcher } from "./changed-rules.ts";
 import type { Mutant } from "./mutant.ts";
-import { isExclusion } from "./repo-path.ts";
-import { isUnder, type Planned, plannedMutants } from "./selection.ts";
+import { isExclusion, isUnder } from "./repo-path.ts";
+import { type Planned, plannedMutants } from "./selection.ts";
 
 export const selectRule = (globs: ReadonlyArray<string>): ((path: string) => boolean) => {
   const included = matcher(globs.filter((glob) => !isExclusion(glob)));
