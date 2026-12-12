@@ -1,3 +1,10 @@
+select = [
+  "packages/catchwire/src/repo-copy.ts",
+  "packages/catchwire/src/copy-ledger.ts",
+  "packages/catchwire/src/process-tree.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "a run removes its copy"
 file = "packages/catchwire/src/repo-copy.ts"

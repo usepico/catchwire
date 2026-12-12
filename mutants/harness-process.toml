@@ -1,3 +1,10 @@
+select = [
+  "packages/catchwire/src/harness-process.ts",
+  "packages/catchwire/src/process-tree.ts",
+  "packages/protocol/**",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "catchwire kills the process group of a harness it stops"
 file = "packages/catchwire/src/harness-process.ts"

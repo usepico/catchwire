@@ -1,3 +1,5 @@
+select = ["packages/harness-command/**", "packages/protocol/**"]
+
 [[mutant]]
 id = "catchwire-command matches the catcher's title literally"
 file = "packages/harness-command/src/vitest-preset.ts"

@@ -26,3 +26,6 @@ ignore = [
   '''^\s*import[\s{][^;'"=(]*?['"][^'"\n]*['"]''',
   '''^\s*export\s+(type\s+)?(\*(\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"][^'"\n]*['"]''',
 ]
+
+[select]
+always = ["catchwire.toml"]

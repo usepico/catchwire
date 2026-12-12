@@ -1,3 +1,11 @@
+select = [
+  "packages/catchwire/src/run-*.ts",
+  "packages/catchwire/src/mutant-run.ts",
+  "packages/catchwire/src/verdict.ts",
+  "packages/catchwire/src/harness-process.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "a catcher that fails with the mutant applied catches it"
 file = "packages/catchwire/src/verdict.ts"

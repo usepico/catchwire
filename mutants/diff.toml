@@ -1,3 +1,9 @@
+select = [
+  "packages/catchwire/src/diff-*.ts",
+  "packages/catchwire/src/git-change.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "catchwire has a diff command"
 file = "packages/catchwire/src/catchwire.ts"

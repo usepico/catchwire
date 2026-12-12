@@ -1,3 +1,10 @@
+select = [
+  "packages/catchwire/src/diagnostic-*.ts",
+  "packages/harness-command/src/tsc-preset*.ts",
+  "packages/catchwire/test/**",
+  "packages/harness-command/test/**",
+]
+
 [[mutant]]
 id = "a diagnostic catcher catches a mutant only by a diagnostic under its test"
 file = "packages/catchwire/src/diagnostic-catcher.ts"
