@@ -1,6 +1,7 @@
 # catchwire's tests, run by shipyard; the format is shipyard's docs/design.md, "Test declaration".
 # Each command runs the package.json script of the same name; mutate runs catchwire's own catalog
-# with the catchwire at the head, and changed runs only the mutants a change adds or changes.
+# with the catchwire at the head, and changed runs the mutants a change adds or changes and those the
+# changed files select.
 version = 1
 
 [[setup]]

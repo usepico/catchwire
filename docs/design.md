@@ -79,22 +79,33 @@ ignore = [
   '^\s*//',
   '''^\s*import[\s{][^;'"=(]*?['"][^'"\n]*['"]''',
 ] # optional: lines a match of one of these touches are not code
+
+[select] # optional: what `changed` runs beyond the added and changed mutants
+always = ["catchwire.toml"] # a changed file these globs match runs every mutant
 ```
 
 The schema is `RepoConfig` in
 [`packages/catchwire/src/repo-config.ts`](../packages/catchwire/src/repo-config.ts). `catalogs`,
-`tests`, `command`, `open`, `close`, `source` and `exclude` are non-empty lists of non-empty
-strings, and `timeout` is a number of seconds of at least 0.001, 120 when it is left out. `ignore`
-is a list of JavaScript regular expressions, compiled with the `g`, `m` and `u` flags; one that does
-not compile is a `catchwire.toml` problem. An unknown key is an error, so a typo fails instead of being
-ignored. `check` validates `command` only as such a list; `run` spawns it, as
+`tests`, `command`, `open`, `close`, `source`, `exclude` and `always` are non-empty lists of
+non-empty strings, and `timeout` is a number of seconds of at least 0.001, 120 when it is left out.
+`ignore` is a list of JavaScript regular expressions, compiled with the `g`, `m` and `u` flags; one
+that does not compile is a `catchwire.toml` problem. An unknown key is an error, so a typo fails
+instead of being ignored. `check` validates `command` only as such a list; `run` spawns it, as
 [Harness protocol](#harness-protocol) describes. `{name}` in `open` and `close` stands for the
 copy's name; [Copies](#copies) describes both commands, and
-[`catchwire changed`](#catchwire-changed) the `[changed]` keys.
+[`catchwire changed`](#catchwire-changed) the `[changed]` and `[select]` keys.
 
 Globs follow `effect/Glob`: `*` stays within one path segment, `**` matches any number of
 segments, `{a,b}` picks alternatives, and wildcards skip names that start with `.`. A catalog glob
 counts only the files it matches; a directory whose name matches is skipped.
+
+A select glob, in `[select] always` or a catalog's `select`, is such a glob or `!` followed by one.
+catchwire matches it against the changed paths with `Glob.match`, so a glob that names a directory,
+such as `src`, matches no path under it; write `src/**`. `PathFilter` would read the same list in
+order, so that a later glob overrides an earlier one, as GitHub Actions reads `paths`; catchwire
+reads it as two sets instead: a path is in the list when it matches at least one glob without `!`
+and no glob with `!`, wherever each stands. `selectRule` in
+[`path-selection.ts`](../packages/catchwire/src/path-selection.ts) holds the rule.
 
 ## Catalogs
 
@@ -104,12 +115,15 @@ backslashes, and newlines. Pico's 76 TS catalogs, 1747 mutants, convert to TOML 
 equal to the TS values.
 
 ```toml
+select = ["src/**", "!src/**/*.md"] # optional: changed files that make `changed` run these mutants
+
 [[mutant]]
 id = "add returns the sum"
 file = "src/add.ts"
 find = "a + b"
 replace = "a - b"
 catcher = { test = "src/add.test.ts", title = "adds" } # optional: harness = "vitest"
+select = ["scripts/build.ts"] # optional: more select globs for this mutant alone
 
 [[mutant.also]] # optional extra edits, applied together with the first
 file = "src/sum.ts" # optional; defaults to the mutant's file
@@ -120,6 +134,14 @@ replace = "..."
 The schema is `CatalogMutant` in [`packages/catchwire/src/mutant.ts`](../packages/catchwire/src/mutant.ts),
 read by `parseCatalog` in [`packages/catchwire/src/catalog.ts`](../packages/catchwire/src/catalog.ts).
 Unknown keys are errors here too.
+
+`select` says which changed files make [`catchwire changed`](#catchwire-changed) run a mutant that
+was neither added nor changed. Both lists are non-empty lists of select globs, read as in
+[`catchwire.toml`](#catchwiretoml), and a glob that is absolute or has a `..` segment is a problem.
+A mutant's `select` adds to its catalog's, and the `!` globs of either list apply to both. Most
+mutants of a catalog depend on the same files, so the catalog's list is the one a repo writes, and
+a mutant's own list is for the exception. `select` says when a mutant runs, not what it is: a
+change to it alone neither adds nor changes the mutant, in `changed` or in `diff`.
 
 A catcher with a `title` names a test. A catcher without one is a diagnostic catcher: its `test` is
 a directory or a file, and a compiler's diagnostic must land in it (see
@@ -199,7 +221,8 @@ mutants/add.toml:4: "add returns the sum": find "a * b" matches 0 times in src/a
 mutants/add.toml:13: "add doubles": the catcher's test src/missing.test.ts does not exist
 mutants/add.toml:16: "add returns the sum": duplicate id: another mutant at mutants/add.toml:2 has it
 catchwire.toml:1: catalog glob "other/*.toml" matches no file
-4 problems in catchwire.toml and 1 catalog
+catchwire.toml:12: select glob "nowhere/**" matches no file
+5 problems in catchwire.toml and 1 catalog
 $ echo $?
 1
 ```
@@ -207,7 +230,7 @@ $ echo $?
 | Exit code | Meaning                                                                                                                                                                                            |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0         | every catalog checks out: `1 mutant in 1 catalog checks out`                                                                                                                                       |
-| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog glob that matches no file                                                                             |
+| 1         | the check ran and found problems: in a catalog, in a catcher's test or harness, or a catalog or select glob that matches no file                                                                   |
 | 2         | no catalog was checked: `catchwire.toml` is missing, is not UTF-8 text or valid TOML, or fails its schema (a glob that leaves the repo included); also a usage error or a failure inside catchwire |
 
 The split follows ESLint and Ruff, which both exit 1 for findings and 2 for a configuration problem
@@ -237,7 +260,13 @@ Problems found:
 - a catalog catchwire cannot read, or that is not UTF-8 text. A catalog glob counts the files it
   matches and skips directories; a match that is a dangling symbolic link is reported as a catalog
   that does not exist;
-- a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml).
+- a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml);
+- a select glob without `!`, in `[select] always`, a catalog's `select` or a mutant's, that matches
+  no file in the working tree, at the line of that glob: `select glob "srcx/**" matches no file`,
+  worded like the catalog glob problem, as ESLint says `No files matching the pattern "x" were
+  found`. A glob that matches only a directory counts as matching none, since no changed path
+  matches it, so a moved directory cannot empty a selection unseen. A `!` glob that matches nothing
+  excludes nothing, and is no problem.
 
 A usage error in any command, such as an unknown flag or a flag value that fails its check, prints
 the command's help and the error on stderr, leaves stdout empty, and exits 2, `--json` or not, as
@@ -381,22 +410,25 @@ and a run that would have exited 0 exits 2. The ledger is in
 
 `changed <base>` is the check a repo runs on each pull request: every source file that gained code
 needs an added or changed mutant whose `file` is that source file, and every added or changed
-mutant must be caught. It first applies every `check` rule to the working tree, and a problem
-prints and exits as in `check`, so a broken catalog never passes as nothing to check. Then it
-prints the source files that have no such mutant, a summary, and runs the added and changed mutants exactly as [`catchwire run`](#catchwire-run) does, with the
-same copies, harnesses, verdict lines and run summary; it takes `run`'s `--jobs` and `--json`.
-The command is in
+mutant must be caught, along with every existing mutant the changed files select. It first applies
+every `check` rule to the working tree, and a problem prints and exits as in `check`, so a broken
+catalog never passes as nothing to check. Then it prints the source files that have no such
+mutant, a summary, and runs the added, changed and selected mutants exactly as
+[`catchwire run`](#catchwire-run) does, with the same copies, harnesses, verdict lines and run
+summary; it takes `run`'s `--jobs` and `--json`. The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
-in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts), and the git reads are in
-[`git-change.ts`](../packages/catchwire/src/git-change.ts). The rules are ported from pico's
-`scripts/mutate-changed.ts`.
+in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts) and
+[`path-selection.ts`](../packages/catchwire/src/path-selection.ts), and the git reads are in
+[`git-change.ts`](../packages/catchwire/src/git-change.ts). The source and mutant rules are ported
+from pico's `scripts/mutate-changed.ts`.
 
 ```text
 $ catchwire changed origin/main
 src/add.ts: gained code, and no added or changed mutant names it as its file
-2 source files gained code since origin/main, 1 with no added or changed mutant; 1 mutant added or changed
+2 source files gained code since origin/main, 1 with no added or changed mutant; 1 mutant added or changed, 1 selected by changed files
+mutants/add.toml:2: "add returns the sum": caught (assertion)
 mutants/sub.toml:2: "sub returns the difference": caught (assertion)
-1 mutant tested in 0.2s: 1 caught
+2 mutants tested in 0.4s: 2 caught
 $ echo $?
 1
 ```
@@ -408,7 +440,7 @@ $ echo $?
   path; an untracked file counts as new, so every line of it is added.
 - A file is source when one of the `[changed]` `source` globs matches it and no `exclude` glob, no
   catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
-  and `changed` checks only the added and changed mutants.
+  and `changed` checks only the added, changed and selected mutants.
 - A source file gained code when one of its added lines is not blank and no match of an `ignore`
   pattern touches it; a match of no characters touches the line it is on. catchwire matches each
   pattern against the file's whole text, so `^` is the start of any line and a match can span
@@ -420,20 +452,35 @@ $ echo $?
   Patterns matched one line at a time missed multi-line export lists in 4 of 12 pico merges, which
   is why a match may span lines.
 - A mutant is added or changed when its catalog at the base, read with `git cat-file`, holds no
-  equal mutant at the same catalog path. Two mutants are equal when their decoded values are, so
-  `./src/add.ts` and `src/add.ts` are the same file, and a mutant whose `replace` changed runs again.
-  A mutant in a renamed catalog counts as added.
+  equal mutant at the same catalog path. Two mutants are equal when their decoded `id`, edits and
+  catcher are, so `./src/add.ts` and `src/add.ts` are the same file, a mutant whose `replace`
+  changed runs again, and one whose `select` alone changed does not. A mutant in a renamed catalog
+  counts as added.
+- The changed paths are every path that differs between the base's tree and the working tree:
+  added, modified and deleted files, both paths of a renamed one, and untracked files that git
+  does not ignore. Each is compared in normal form, as `RepoPath` reads a catalog path.
+- A changed path selects an existing mutant when it is one of the files the mutant's edits name,
+  its catcher's `test` or a path under that `test` when it is a directory, or a path the select
+  globs of the mutant and its catalog take in. The first two hold whatever the `!` globs say, so a
+  mutant always runs when its own source or test changes.
+- A changed path that `[select] always` takes in selects every mutant of every catalog. catchwire
+  lists no such file itself; catchwire's own `catchwire.toml` lists `catchwire.toml`, since a
+  changed harness command can change every verdict. A file that no glob takes in, such as a
+  lockfile, selects nothing, and the repo's full `catchwire run` is what covers it.
+- The added and changed mutants and the selected ones are two disjoint sets: a mutant that is both
+  counts once, as added or changed. The summary counts both, `1 mutant added or changed, 20
+  selected by changed files`, and the run takes their union in catalog order.
 
-| Exit code | Meaning                                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every source file that gained code has an added or changed mutant, and every such mutant is caught; or there is nothing to check                           |
-| 1         | `check` finds a problem, a source file that gained code has no added or changed mutant, or the run of the added and changed mutants exits 1 as `run` would |
-| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run`                   |
-| 130       | the run was interrupted                                                                                                                                    |
+| Exit code | Meaning                                                                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every source file that gained code has an added or changed mutant, and every added, changed and selected mutant is caught; or there is nothing to check              |
+| 1         | `check` finds a problem, a source file that gained code has no added or changed mutant, or the run of the added, changed and selected mutants exits 1 as `run` would |
+| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run`                             |
+| 130       | the run was interrupted                                                                                                                                              |
 
-When no source file gained code and no mutant was added or changed, `changed` prints `no source file
-gained code since <base> and no mutant was added or changed, so there is nothing to check` and
-exits 0.
+When no source file gained code, no mutant was added or changed and no changed path selects a
+mutant, `changed` prints `no source file gained code since <base>, no mutant was added or changed,
+and no changed file selects a mutant, so there is nothing to check` and exits 0.
 
 ## `catchwire diff`
 
@@ -470,7 +517,7 @@ mutants/math.toml:16: "mul multiplies": changed (edits)
   exists only at the head is added, and every mutant of one that exists only at the base is
   removed. A mutant that moves to another catalog is removed from one and added to the other.
 - Within a pair of catalogs, mutants match by `id`, and two mutants are equal when their decoded
-  values are, as in `changed`:
+  `id`, edits and catcher are, as in `changed`; a change to `select` alone changes no mutant:
 
 | Base                         | Head                                                    | Entry                                      |
 | ---------------------------- | ------------------------------------------------------- | ------------------------------------------ |
@@ -851,13 +898,13 @@ object wrapped onto two or three lines here:
  "ms": 3311, "jobs": 4, "uncommitted": false}
 ```
 
-| `kind`      | When                                                                                                       | Keys                                                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`              |
-| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                      |
-| `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                             |
-| `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                 |
-| `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted` |
+| `kind`      | When                                                                                                       | Keys                                                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`                                                                           |
+| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                                                                                   |
+| `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                                                                                          |
+| `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                                                                              |
+| `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted`; `changed` adds `gained`, `unmutated`, `changed`, `selected` |
 
 - `catalog`, `line`, `id` and `file` mean what they mean in `diff --json`: `line` is the line of
   the mutant's `id`, left out when catchwire cannot find it, and `file` is the file of the first
@@ -878,8 +925,9 @@ object wrapped onto two or three lines here:
 - The summary counts the mutants tested, each outcome, the catchers `failing` on the unmutated
   source, and the `problems`. `ms` is the wall time of the whole command, `jobs` the `--jobs`
   value, and `uncommitted` whether the working tree had uncommitted changes. `changed` adds
-  `gained`, the source files that gained code, and `unmutated`, those of them with no mutant, once
-  it has compared the trees; when it runs no mutant its summary is the only line after the
+  `gained`, the source files that gained code, `unmutated`, those of them with no mutant,
+  `changed`, the mutants added or changed, and `selected`, the other mutants the changed paths
+  select, once it has compared the trees; when it runs no mutant its summary is the only line after the
   `unmutated` objects.
 - Keys are single lowercase words, and a reader ignores keys it does not know, as in the harness
   protocol; a change of meaning bumps `catchwire`.
