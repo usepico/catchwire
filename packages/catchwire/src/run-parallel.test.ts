@@ -62,6 +62,8 @@ const runWith = (tree: Parameters<typeof exampleRepo>[0], args: ReadonlyArray<st
 
 const live = it.live;
 
+const timeoutForRepeatedRuns = 20_000;
+
 describe("catchwire run --jobs", () => {
   it.layer(BunServices.layer)((it) => {
     it.effect(
@@ -85,6 +87,7 @@ describe("catchwire run --jobs", () => {
           }
           expect(outputs[1]).toBe(outputs[0]);
         }),
+      timeoutForRepeatedRuns,
     );
 
     it.effect("opens no more workers than there are mutants", () =>
@@ -338,63 +341,66 @@ close = ["rm", "-rf", "${fixed}"]
         }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
-    live("closes every copy of a killed --jobs 4 run before the next run opens its own", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const copies = yield* scratchDirectory;
-        const log = yield* logFile("copies");
-        const custom = `
+    live(
+      "closes every copy of a killed --jobs 4 run before the next run opens its own",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const copies = yield* scratchDirectory;
+          const log = yield* logFile("copies");
+          const custom = `
 [copy]
 open = ["sh", "-c", "echo open {name} >> \\"$1\\"; cp -R . \\"$0/{name}\\" && echo \\"$0/{name}\\"", "${copies}", "${log}"]
 close = ["sh", "-c", "echo close {name} >> \\"$1\\"; rm -rf \\"$0/{name}\\"", "${copies}", "${log}"]
 `;
-        for (const copy of ["", custom]) {
-          const pids = yield* logFile("pids");
-          const root = yield* exampleRepo(
-            fakeRepo(
-              Array.from({ length: 4 }, (_, index) =>
-                fakeMutant(`the harness answers ${index}`, {
-                  title: "hang",
-                  replace: `${index + 2}`,
-                }),
+          for (const copy of ["", custom]) {
+            const pids = yield* logFile("pids");
+            const root = yield* exampleRepo(
+              fakeRepo(
+                Array.from({ length: 4 }, (_, index) =>
+                  fakeMutant(`the harness answers ${index}`, {
+                    title: "hang",
+                    replace: `${index + 2}`,
+                  }),
+                ),
+                fakeConfig([`--pid-file=${pids}`], copy),
               ),
-              fakeConfig([`--pid-file=${pids}`], copy),
-            ),
-          );
-          const tmp = yield* scratchDirectory;
-          const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, [
-            "run",
-            "--jobs",
-            "4",
-          ]);
-          const started = yield* waitForPids(pids, 8);
-          yield* handle.kill({ killSignal: "SIGKILL" });
-          yield* kill(yield* running(started));
-          expect(yield* leftovers(tmp)).toHaveLength(copy === "" ? 8 : 4);
-          yield* fs.writeFileString(
-            `${root}/mutants/fake.toml`,
-            fakeMutant("the value is one", { title: "expect 1" }),
-          );
-          const next = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, [
-            "run",
-            "--jobs",
-            "4",
-          ]);
-          expect(next).toMatchObject({ code: 0, stderr: "" });
-          expect(yield* leftovers(tmp)).toStrictEqual([]);
-          if (copy === "") continue;
-          expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
-          const steps = yield* logLines(log);
-          const killed = steps.slice(0, 4);
-          const opened = steps[8] ?? "";
-          expect(killed.every((step) => step.startsWith("open "))).toBe(true);
-          expect(steps.slice(4, 8).toSorted()).toStrictEqual(
-            killed.map((step) => step.replace("open", "close")).toSorted(),
-          );
-          expect(opened.startsWith("open ") && !killed.includes(opened)).toBe(true);
-          expect(steps.slice(9)).toStrictEqual([opened.replace("open", "close")]);
-        }
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+            );
+            const tmp = yield* scratchDirectory;
+            const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, [
+              "run",
+              "--jobs",
+              "4",
+            ]);
+            const started = yield* waitForPids(pids, 8);
+            yield* handle.kill({ killSignal: "SIGKILL" });
+            yield* kill(yield* running(started));
+            expect(yield* leftovers(tmp)).toHaveLength(copy === "" ? 8 : 4);
+            yield* fs.writeFileString(
+              `${root}/mutants/fake.toml`,
+              fakeMutant("the value is one", { title: "expect 1" }),
+            );
+            const next = yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, [
+              "run",
+              "--jobs",
+              "4",
+            ]);
+            expect(next).toMatchObject({ code: 0, stderr: "" });
+            expect(yield* leftovers(tmp)).toStrictEqual([]);
+            if (copy === "") continue;
+            expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
+            const steps = yield* logLines(log);
+            const killed = steps.slice(0, 4);
+            const opened = steps[8] ?? "";
+            expect(killed.every((step) => step.startsWith("open "))).toBe(true);
+            expect(steps.slice(4, 8).toSorted()).toStrictEqual(
+              killed.map((step) => step.replace("open", "close")).toSorted(),
+            );
+            expect(opened.startsWith("open ") && !killed.includes(opened)).toBe(true);
+            expect(steps.slice(9)).toStrictEqual([opened.replace("open", "close")]);
+          }
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      timeoutForRepeatedRuns,
     );
   });
 });

@@ -25,6 +25,8 @@ const hangingRepo = (pids: string, extra = "") =>
 
 const live = it.live;
 
+const timeoutForRepeatedRuns = 15_000;
+
 describe("catchwire run: the working tree", () => {
   it.layer(BunServices.layer)((it) => {
     it.effect(
@@ -281,6 +283,7 @@ close = ["sh", "-c", "echo \\"$1\\" >> \\"$0\\"; sleep 1; rm -r \\"$1\\"", "${ca
           );
           expect(yield* leftovers(tmp)).toStrictEqual([]);
         }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      timeoutForRepeatedRuns,
     );
 
     it.effect(
@@ -467,34 +470,37 @@ close = ["sh", "-c", "echo \\"$1\\" >> \\"$0\\"; sleep 1; rm -rf \\"$1\\"", "${c
         }),
     );
 
-    live("closes the copy of a killed run whose working tree is gone, with or without [copy]", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const copies = yield* scratchDirectory;
-        const custom = `
+    live(
+      "closes the copy of a killed run whose working tree is gone, with or without [copy]",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const copies = yield* scratchDirectory;
+          const custom = `
 [copy]
 open = ["sh", "-c", "cp -R . \\"$0/{name}\\" && echo \\"$0/{name}\\"", "${copies}"]
 close = ["rm", "-rf", "${copies}/{name}"]
 `;
-        for (const copy of ["", custom]) {
-          const pids = `${yield* scratchDirectory}/pids`;
-          const root = yield* exampleRepo(hangingRepo(pids, copy));
-          const tmp = yield* scratchDirectory;
-          const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
-          const started = yield* waitForPids(pids, 2);
-          yield* handle.kill({ killSignal: "SIGKILL" });
-          yield* kill(yield* running(started));
-          expect(yield* leftovers(tmp)).not.toStrictEqual([]);
-          yield* fs.remove(root, { recursive: true });
-          const other = yield* exampleRepo(
-            fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
-          );
-          const next = yield* catchwireIn({ cwd: other, env: { TMPDIR: tmp } }, ["run"]);
-          expect(next).toMatchObject({ code: 0, stderr: "" });
-          expect(yield* leftovers(tmp)).toStrictEqual([]);
-          expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
-        }
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+          for (const copy of ["", custom]) {
+            const pids = `${yield* scratchDirectory}/pids`;
+            const root = yield* exampleRepo(hangingRepo(pids, copy));
+            const tmp = yield* scratchDirectory;
+            const handle = yield* startCatchwire({ cwd: root, env: { TMPDIR: tmp } }, ["run"]);
+            const started = yield* waitForPids(pids, 2);
+            yield* handle.kill({ killSignal: "SIGKILL" });
+            yield* kill(yield* running(started));
+            expect(yield* leftovers(tmp)).not.toStrictEqual([]);
+            yield* fs.remove(root, { recursive: true });
+            const other = yield* exampleRepo(
+              fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+            );
+            const next = yield* catchwireIn({ cwd: other, env: { TMPDIR: tmp } }, ["run"]);
+            expect(next).toMatchObject({ code: 0, stderr: "" });
+            expect(yield* leftovers(tmp)).toStrictEqual([]);
+            expect(yield* fs.readDirectory(copies)).toStrictEqual([]);
+          }
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      timeoutForRepeatedRuns,
     );
 
     live("on SIGINT while the [copy] open command runs, stops it and exits", () =>
