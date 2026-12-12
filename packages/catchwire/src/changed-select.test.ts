@@ -120,6 +120,20 @@ describe("catchwire changed selects existing mutants by the changed paths", () =
       }),
     );
 
+    it.effect("runs the mutants of a catcher test edited without weakening it", () =>
+      Effect.gen(function* () {
+        const tree = { ...base, "mutants/math.toml": math(""), "mutants/other.toml": mul };
+        const result = yield* changedAfter(tree, (root) =>
+          commitTree(root, { "src/add.test.ts": "src/add.ts contains a + b\n# one more note\n" }),
+        );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(selectedSummary(1), addCaught, "1 mutant tested in Xs: 1 caught"),
+          stderr: "",
+        });
+      }),
+    );
+
     it.effect("runs the mutants of a changed catcher test, and exits 1 when one survives", () =>
       Effect.gen(function* () {
         const result = yield* changedAfter({ ...base, "mutants/math.toml": math("") }, (root) =>
