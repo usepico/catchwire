@@ -74,6 +74,8 @@ export const runNextest = (launcher: ReadonlyArray<string>) => (run: RunRequest[
       `[profile.catchwire]\njunit.path = ${encodeString(report)}\n`,
     );
     const { code, output } = yield* runTestCommand(launcher, [
+      "--target-dir",
+      path.resolve("target", "catchwire"),
       "--manifest-path",
       manifest,
       "--package",

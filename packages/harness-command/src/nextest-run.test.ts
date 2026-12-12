@@ -2,6 +2,9 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Stream from "effect/Stream";
 import { catchwireRun, exampleRepo, nextestCommand } from "../test/harness-session.ts";
 
 const toml = (values: ReadonlyArray<string>): string =>
@@ -58,6 +61,48 @@ mod tests {
   ].join("\n"),
 };
 
+// cargo compiles the binary's absolute path into the integration test through CARGO_BIN_EXE_.
+const binaryCrate = {
+  "catchwire.toml": `catalogs = ["mutants/*.toml"]
+
+[harness.rust]
+tests = ["tests/**/*.rs"]
+command = ${toml(nextestCommand)}
+`,
+  "Cargo.toml": `[package]
+name = "greeter"
+version = "0.1.0"
+edition = "2021"
+`,
+  "src/main.rs": `fn main() {
+    println!("hello");
+}
+`,
+  "tests/cli.rs": `#[test]
+fn prints_hello() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_greeter"))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "hello\\n");
+}
+`,
+  "mutants/greeter.toml": `[[mutant]]
+id = "greeter prints hello"
+file = "src/main.rs"
+find = '"hello"'
+replace = '"bye"'
+catcher = { test = "tests/cli.rs", title = "prints_hello" }
+`,
+};
+
+const cargoBuildTests = (cwd: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const handle = yield* spawner.spawn(ChildProcess.make("cargo", ["build", "--tests"], { cwd }));
+    yield* Stream.runDrain(handle.all);
+    return Number(yield* handle.exitCode);
+  }).pipe(Effect.scoped);
+
 const timeoutForCargoRuns = 180_000;
 
 describe("catchwire run with catchwire-command nextest", () => {
@@ -82,6 +127,22 @@ describe("catchwire run with catchwire-command nextest", () => {
           expect(lines.at(-2)).toMatch(
             /^4 mutants tested in .*: 1 caught, 1 survived, 1 empty, 1 broken$/u,
           );
+        }),
+      timeoutForCargoRuns,
+    );
+    it.effect(
+      "runs the mutated binary, not the one the working tree built before the run",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* exampleRepo(binaryCrate);
+          expect(yield* cargoBuildTests(root)).toBe(0);
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "catchwire-tmp-" });
+          const result = yield* catchwireRun(root, tmp);
+          expect(result.stdout.split("\n")[0]).toBe(
+            'mutants/greeter.toml:2: "greeter prints hello": caught (assertion)',
+          );
+          expect(result.code).toBe(0);
         }),
       timeoutForCargoRuns,
     );
