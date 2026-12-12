@@ -664,7 +664,7 @@ group of its own does not outlive a core that was killed with SIGKILL.
 [`nextest-preset.ts`](../packages/harness-command/src/nextest-preset.ts). For each request it runs
 
 ```text
-<launcher> --manifest-path <package manifest> --package <package name> --tool-config-file catchwire:<temporary file> --profile catchwire --no-tests=pass --ignore-default-filter -E test(~<title with escapes>)
+<launcher> --target-dir <copy>/target/catchwire --manifest-path <package manifest> --package <package name> --tool-config-file catchwire:<temporary file> --profile catchwire --no-tests=pass --ignore-default-filter -E test(~<title with escapes>)
 ```
 
 The launcher defaults to `cargo nextest run`; a repo that starts nextest another way names its
@@ -683,6 +683,15 @@ defines its own `[profile.catchwire]` outranks the preset's profile, including i
 title becomes nextest's contains matcher with every character other than a letter, a digit, `_` and
 `:` written as a `\u{...}` escape, so it matches literally and never breaks the filterset's syntax. A
 request without a title gets the filter `all()`, which runs every test of the package.
+
+cargo builds into `target/catchwire` inside the copy, passed as an absolute path, whatever the
+repo's own target directory is. A copy carries the working tree's `target/`, and cargo finds a test
+binary built there up to date in the copy. An integration test that runs the crate's binary through
+`env!("CARGO_BIN_EXE_<name>")` has that binary's absolute path compiled in, so it would keep running
+the working tree's binary, which no mutant touches, and every such mutant would survive. A repo whose
+`.cargo/config.toml` sets an absolute `build.target-dir` would also have every worker build into one
+directory. The first build in each copy starts cold. cargo rejects a second `--target-dir`, so a
+launcher must not pass its own.
 
 The preset reads the status from the JUnit report (`outcomeOf`). A panic whose message starts with
 `assertion`, as `assert!`, `assert_eq!` and `assert_ne!` write it, is an `assertion`; an `assert!`

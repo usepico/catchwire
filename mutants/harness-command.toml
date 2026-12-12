@@ -223,3 +223,12 @@ file = "packages/harness-command/src/harness-command.ts"
 find = 'launcher.length === 0 ? NextestPreset.defaultLauncher : launcher'
 replace = 'NextestPreset.defaultLauncher'
 catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "runs nextest with the launcher given after --" }
+
+[[mutant]]
+id = "catchwire-command nextest builds into the copy, so a test runs the mutated binary"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '''
+      "--target-dir",
+      path.resolve("target", "catchwire"),'''
+replace = ''
+catcher = { test = "packages/harness-command/src/nextest-run.test.ts", title = "runs the mutated binary, not the one the working tree built before the run" }
