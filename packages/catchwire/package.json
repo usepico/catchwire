@@ -1,6 +1,6 @@
 {
   "name": "@usepico/catchwire",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Hand-written mutation testing: each mutant names a behavior and the test that must catch it.",
   "license": "MIT",

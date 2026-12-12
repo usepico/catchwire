@@ -1,5 +1,6 @@
-# catchwire's tests, run by shipyard. Each command runs the package.json script of the same name;
-# mutate runs catchwire's own catalog with the catchwire at the head.
+# catchwire's tests, run by shipyard; the format is shipyard's docs/design.md, "Test declaration".
+# Each command runs the package.json script of the same name; mutate runs catchwire's own catalog
+# with the catchwire at the head, and changed runs only the mutants a change adds or changes.
 version = 1
 
 [[setup]]
@@ -15,11 +16,15 @@ lint = ["bun", "run", "lint"]
 typecheck = ["bun", "run", "typecheck"]
 "test:all" = ["bun", "run", "test:all"]
 mutate = ["bun", "run", "catchwire", "run"]
+changed = ["bun", "run", "catchwire", "changed"]
 
 [tests]
-"*" = ["fmt:check", "lint", "typecheck", "test:all", "mutate"]
+"*" = ["fmt:check", "lint", "typecheck", "test:all", "changed {base}"]
 
 [groups]
 pr = { type = "touched" }
 merge = { type = "group", name = "pr" }
-ci = { type = "whole" }
+ci = { type = "and", rules = [
+  { type = "whole" },
+  { type = "not", rule = { type = "command", in = ["changed"] } },
+] }

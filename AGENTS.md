@@ -107,8 +107,9 @@ what the committed HEAD selects. `shipyard_test {repo: "catchwire", head}` tests
 A PR that adds or changes a behavior adds a mutant for it to catchwire's own catalog
 (`mutants/*.toml`), and the test that pins the behavior catches it. `bun run catchwire changed
 origin/main` fails when a source file gained code and no added or changed mutant points at that
-file, and it runs every added or changed mutant; a PR that changes source code shows its output in
-the PR body. Reviewers check that each new behavior has its own mutant.
+file, and it runs every added or changed mutant. Shipyard runs `catchwire changed` against the
+PR's base on every PR head, so the PR body does not paste its output. Reviewers check that each
+new behavior has its own mutant.
 
 ## Pull requests
 
