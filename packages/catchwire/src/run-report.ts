@@ -20,7 +20,12 @@ export interface RunContext {
   readonly started: number;
   readonly dirty: boolean;
   readonly jobs: number;
-  readonly changed?: { readonly gained: number; readonly unmutated: number };
+  readonly changed?: {
+    readonly gained: number;
+    readonly unmutated: number;
+    readonly changed: number;
+    readonly selected: number;
+  };
 }
 
 export interface Reporter {

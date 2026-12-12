@@ -1,0 +1,249 @@
+select = [
+  "packages/catchwire/src/path-selection.ts",
+  "packages/catchwire/src/changed-command.ts",
+  "packages/catchwire/src/git-change.ts",
+  "packages/catchwire/test/**",
+]
+
+[[mutant]]
+id = "a changed file that its catalog's select matches selects a mutant"
+file = "packages/catchwire/src/path-selection.ts"
+find = "selectRule([...catalog.select, ...mutant.select])"
+replace = "selectRule([...mutant.select])"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs the mutants of a catalog whose select matches a changed file" }
+
+[[mutant]]
+id = "a mutant's own select adds to its catalog's"
+file = "packages/catchwire/src/path-selection.ts"
+find = "selectRule([...catalog.select, ...mutant.select])"
+replace = "selectRule([...catalog.select])"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "adds a mutant's select to its catalog's, and a select change alone runs nothing" }
+
+[[mutant]]
+id = "a changed file that a ! glob matches selects no mutant through the select"
+file = "packages/catchwire/src/path-selection.ts"
+find = "included(path) && !excluded(path)"
+replace = "included(path)"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "skips a changed file that a ! glob excludes, unless a mutant names it" }
+
+[[mutant]]
+id = "a changed file that a mutant edits selects it"
+file = "packages/catchwire/src/path-selection.ts"
+find = "named.has(path) || "
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs a mutant whose file or also file changed, in any spelling of its path" }
+
+[[mutant]]
+id = "a ! glob excludes wherever it stands in a select list"
+file = "packages/catchwire/src/path-selection.ts"
+find = "return (path) => included(path) && !excluded(path);"
+replace = '''
+  return (path) =>
+    globs.reduce(
+      (hit, glob) =>
+        isExclusion(glob) ? hit && !matcher([glob.slice(1)])(path) : hit || matcher([glob])(path),
+      false,
+    );'''
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "reads a ! glob wherever it stands, and across a catalog's and a mutant's select" }
+
+[[mutant]]
+id = "a ! glob in a mutant's select excludes a path its catalog's select matches"
+file = "packages/catchwire/src/path-selection.ts"
+find = "const selected = selectRule([...catalog.select, ...mutant.select]);"
+replace = '''
+  const selected = (path: string) =>
+    selectRule(catalog.select)(path) || selectRule(mutant.select)(path);'''
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "reads a ! glob wherever it stands, and across a catalog's and a mutant's select" }
+
+[[mutant]]
+id = "a changed file that an also edit of a mutant edits selects it"
+file = "packages/catchwire/src/path-selection.ts"
+find = "mutant.edits.map(({ file }) => file)"
+replace = "[mutant.edits[0].file]"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs a mutant whose file or also file changed, in any spelling of its path" }
+
+[[mutant]]
+id = "a changed catcher test selects its mutants"
+file = "packages/catchwire/src/path-selection.ts"
+find = "isUnder(path, mutant.catcher.test) || "
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs the mutants of a changed catcher test, and exits 1 when one survives" }
+
+[[mutant]]
+id = "a changed file under a diagnostic catcher's directory selects its mutants"
+file = "packages/catchwire/src/path-selection.ts"
+find = "isUnder(path, mutant.catcher.test) || "
+replace = "path === mutant.catcher.test || "
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs a diagnostic catcher's mutants when a file under its directory changes" }
+
+[[mutant]]
+id = "a ! glob never hides a mutant's own files or its catcher's test"
+file = "packages/catchwire/src/path-selection.ts"
+find = "return (path) => named.has(path) || isUnder(path, mutant.catcher.test) || selected(path);"
+replace = '''
+  return (path) =>
+    (named.has(path) || isUnder(path, mutant.catcher.test) || selected(path)) &&
+    selectRule(["**", ...[...catalog.select, ...mutant.select].filter(isExclusion)])(path);'''
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "skips a changed file that a ! glob excludes, unless a mutant names it" }
+
+[[mutant]]
+id = "a changed file that [select] always matches selects every mutant"
+file = "packages/catchwire/src/path-selection.ts"
+find = "const everything = paths.some(selectRule(always));"
+replace = "const everything = false;"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs every mutant when a changed file matches [select] always, and only then" }
+
+[[mutant]]
+id = "a deleted file is a changed path"
+file = "packages/catchwire/src/git-change.ts"
+find = "tracked.flatMap(({ from, to }) => [from, to])"
+replace = "tracked.filter(({ deleted }) => !deleted).flatMap(({ from, to }) => [from, to])"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a deleted file and both paths of a renamed one" }
+
+[[mutant]]
+id = "both paths of a renamed file are changed paths"
+file = "packages/catchwire/src/git-change.ts"
+find = "tracked.flatMap(({ from, to }) => [from, to])"
+replace = "tracked.flatMap(({ to }) => [to])"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a deleted file and both paths of a renamed one" }
+
+[[mutant]]
+id = "an untracked file is a changed path"
+file = "packages/catchwire/src/git-change.ts"
+find = "[from, to]), ...untracked])]"
+replace = "[from, to])])]"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts an untracked file" }
+
+[[mutant]]
+id = "changed runs the mutants the changed files select"
+file = "packages/catchwire/src/changed-command.ts"
+find = "const keys = new Set([...addedKeys, ...selected.map(keyOf)]);"
+replace = "const keys = addedKeys;"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs the mutants of a catalog whose select matches a changed file" }
+
+[[mutant]]
+id = "changed has something to check when the changed files select a mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = " && counts.selected === 0"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs the mutants of a catalog whose select matches a changed file" }
+
+[[mutant]]
+id = "a mutant that is added and selected counts once, as added"
+file = "packages/catchwire/src/changed-command.ts"
+find = "(planned) => !addedKeys.has(keyOf(planned)),"
+replace = "() => true,"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a mutant that is added and selected once, as added" }
+
+[[mutant]]
+id = "the changed summary counts the selected mutants"
+file = "packages/catchwire/src/changed-command.ts"
+find = "${counts.selected} selected by changed files"
+replace = "${counts.changed} selected by changed files"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a mutant that is added and selected once, as added" }
+
+[[mutant]]
+id = "the changed --json summary counts the added or changed mutants"
+file = "packages/catchwire/src/json-report.ts"
+find = '''
+  changed: Schema.optionalKey(Schema.Int),
+'''
+replace = "\n"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a mutant that is added and selected once, as added" }
+
+[[mutant]]
+id = "the changed --json summary counts the selected mutants"
+file = "packages/catchwire/src/json-report.ts"
+find = '''
+  selected: Schema.optionalKey(Schema.Int),
+'''
+replace = "\n"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a mutant that is added and selected once, as added" }
+
+[[mutant]]
+id = "a run's context carries the counts of changed as numbers"
+file = "packages/catchwire/src/run-report.ts"
+find = "readonly changed: number;"
+replace = "readonly changed: string;"
+catcher = { test = "packages/catchwire/src", harness = "typecheck" }
+
+[[mutant]]
+id = "a mutant whose select alone changed is not changed"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "Equal.equals(identityOf(old), identityOf(mutant))"
+replace = "Equal.equals(old, mutant)"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "adds a mutant's select to its catalog's, and a select change alone runs nothing" }
+
+[[mutant]]
+id = "a catalog may have a top-level select"
+file = "packages/catchwire/src/catalog.ts"
+find = "Schema.Struct({ ...Mutants.fields, ...Select.fields })"
+replace = "Mutants"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "accepts select globs that each match a file" }
+
+[[mutant]]
+id = "a mutant may have its own select"
+file = "packages/catchwire/src/mutant.ts"
+find = '''
+  select: Schema.optionalKey(SelectGlobs),
+'''
+replace = "\n"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "accepts select globs that each match a file" }
+
+[[mutant]]
+id = "catchwire.toml may have a [select] table"
+file = "packages/catchwire/src/repo-config.ts"
+find = '''
+  select: Schema.optionalKey(Schema.Struct({ always: SelectGlobs })),
+'''
+replace = "\n"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "accepts select globs that each match a file" }
+
+[[mutant]]
+id = "a select glob that matches no file is a problem"
+file = "packages/catchwire/src/check.ts"
+find = "isExclusion(glob) || files.matchedGlobs.has(glob)"
+replace = "true"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that matches no file, at the line of the glob" }
+
+[[mutant]]
+id = "a ! select glob that matches no file is no problem"
+file = "packages/catchwire/src/check.ts"
+find = "isExclusion(glob) || files.matchedGlobs.has(glob)"
+replace = "files.matchedGlobs.has(glob)"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "accepts select globs that each match a file" }
+
+[[mutant]]
+id = "a catalog's select glob problem points at the line of the glob"
+file = "packages/catchwire/src/check.ts"
+find = "line: catalog.lineOf([\"select\", ...key]),"
+replace = "line: catalog.lineOf([\"select\"]),"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob at its key's line in a one-line list, else at its entry's" }
+
+[[mutant]]
+id = "a [select] always glob problem points at the line of the glob"
+file = "packages/catchwire/src/repo-check.ts"
+find = "line: lineOf([\"select\", \"always\", ...key]),"
+replace = "line: lineOf([\"select\", \"always\"]),"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that matches no file, at the line of the glob" }
+
+[[mutant]]
+id = "check reads the select of each mutant"
+file = "packages/catchwire/src/check.ts"
+find = "...selectFindings(mutant.select, files)"
+replace = "...selectFindings([], files)"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that matches no file, at the line of the glob" }
+
+[[mutant]]
+id = "check reads [select] always"
+file = "packages/catchwire/src/repo-check.ts"
+find = "selectFindings(config.select?.always ?? [], files)"
+replace = "selectFindings([], files)"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that matches no file, at the line of the glob" }
+
+[[mutant]]
+id = "a select glob problem shows the glob as written, with its !"
+file = "packages/catchwire/src/repo-path.ts"
+find = "globProblem(isExclusion(glob) ? glob.slice(1) : glob, glob)"
+replace = "globProblem(isExclusion(glob) ? glob.slice(1) : glob)"
+catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that leaves the repo, as it reports any glob" }

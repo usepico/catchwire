@@ -29,6 +29,7 @@ replace = ${JSON.stringify(replace)}
 catcher = { test = "checks/add.txt", title = ${JSON.stringify(`${file} contains ${find}`)} }
 `;
 
+const oneSource = "export const one = 1;\nexport const two = 2;\n";
 const addSource = "export const add = (a: number, b: number) => a + b;\n";
 const subSource = `${addSource}
 export const sub = (a: number, b: number) => {
@@ -44,13 +45,13 @@ const base = {
   "harness.cjs": fakeHarness,
   "checks/add.txt": "add\n",
   "src/add.ts": addSource,
-  "src/one.ts": "export const one = 1;\nexport const two = 2;\n",
+  "src/one.ts": oneSource,
   "mutants/add.toml": [sumMutant, namedMutant].join("\n"),
 };
 
-const uncoveredAdd = lines(
-  "src/add.ts: gained code, and no added or changed mutant names it as its file",
-  "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed",
+const uncoveredOne = lines(
+  "src/one.ts: gained code, and no added or changed mutant names it as its file",
+  "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
 );
 
 const ownIgnore = Effect.gen(function* () {
@@ -64,36 +65,40 @@ const ownIgnore = Effect.gen(function* () {
 });
 
 const nothing =
-  "no source file gained code since main and no mutant was added or changed, so there is nothing to check\n";
+  "no source file gained code since main, no mutant was added or changed, and no changed file selects a mutant, so there is nothing to check\n";
 
 describe("catchwire changed", () => {
   it.layer(BunServices.layer)((it) => {
     it.effect("lists a source file that gained code with no added or changed mutant", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
-        yield* commitTree(root, { "src/add.ts": subSource });
-        expect(yield* changedIn(root)).toStrictEqual({ code: 1, stdout: uncoveredAdd, stderr: "" });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}export const three = 3;\n` });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 1, stdout: uncoveredOne, stderr: "" });
       }),
     );
 
-    it.effect("runs only the added mutant, and exits 0 when it is caught", () =>
-      Effect.gen(function* () {
-        const root = yield* branchedRepo(base);
-        yield* commitTree(root, {
-          "src/add.ts": subSource,
-          "mutants/add.toml": [sumMutant, namedMutant, subMutant].join("\n"),
-        });
-        const result = yield* changedIn(root);
-        expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
-          code: 0,
-          stdout: lines(
-            "1 source file gained code since main; 1 mutant added or changed",
-            'mutants/add.toml:16: "sub returns the difference": caught (assertion)',
-            "1 mutant tested in Xs: 1 caught",
-          ),
-          stderr: "",
-        });
-      }),
+    it.effect(
+      "runs the added mutant and those the changed file selects, and exits 0 when all are caught",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo(base);
+          yield* commitTree(root, {
+            "src/add.ts": subSource,
+            "mutants/add.toml": [sumMutant, namedMutant, subMutant].join("\n"),
+          });
+          const result = yield* changedIn(root);
+          expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              "1 source file gained code since main; 1 mutant added or changed, 2 selected by changed files",
+              'mutants/add.toml:2: "add returns the sum": caught (assertion)',
+              'mutants/add.toml:9: "add is named add": caught (assertion)',
+              'mutants/add.toml:16: "sub returns the difference": caught (assertion)',
+              "3 mutants tested in Xs: 3 caught",
+            ),
+            stderr: "",
+          });
+        }),
     );
 
     it.effect("exits 1 when an added mutant survives", () =>
@@ -110,9 +115,11 @@ describe("catchwire changed", () => {
         expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
           code: 1,
           stdout: lines(
-            "1 source file gained code since main; 1 mutant added or changed",
+            "1 source file gained code since main; 1 mutant added or changed, 2 selected by changed files",
+            'mutants/add.toml:2: "add returns the sum": caught (assertion)',
+            'mutants/add.toml:9: "add is named add": caught (assertion)',
             'mutants/sub.toml:2: "sub subtracts": survived (every test passed)',
-            "1 mutant tested in Xs: 1 survived",
+            "3 mutants tested in Xs: 2 caught, 1 survived",
           ),
           stderr: "",
         });
@@ -122,7 +129,7 @@ describe("catchwire changed", () => {
     it.effect("has nothing to check when a source file gains only ignored or blank lines", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
-        yield* commitTree(root, { "src/add.ts": `${addSource}\n  // note\n` });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}\n  // note\n` });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
       }),
     );
@@ -138,7 +145,7 @@ describe("catchwire changed", () => {
             ),
           });
           yield* commitTree(root, {
-            "src/add.ts": `${addSource}export {\n  add as plus,\n  add as sum,\n} from "./add.ts";\n`,
+            "src/one.ts": `${oneSource}export {\n  add as plus,\n  add as sum,\n} from "./add.ts";\n`,
           });
           expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
         }),
@@ -150,7 +157,7 @@ describe("catchwire changed", () => {
           ...base,
           "catchwire.toml": changedConfig("source = [\"src/**/*.ts\"]\nignore = ['^(?=\\s*//)']"),
         });
-        yield* commitTree(root, { "src/add.ts": `${addSource}// note\n` });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}// note\n` });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
       }),
     );
@@ -195,7 +202,7 @@ describe("catchwire changed", () => {
             "src/loaded.ts: gained code, and no added or changed mutant names it as its file",
             "src/required.ts: gained code, and no added or changed mutant names it as its file",
             "src/twice.ts: gained code, and no added or changed mutant names it as its file",
-            "5 source files gained code since main, 5 with no added or changed mutant; 0 mutants added or changed",
+            "5 source files gained code since main, 5 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
           ),
           stderr: "",
         });
@@ -268,7 +275,7 @@ describe("catchwire changed", () => {
         expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
           code: 0,
           stdout: lines(
-            "0 source files gained code since main; 1 mutant added or changed",
+            "0 source files gained code since main; 1 mutant added or changed, 0 selected by changed files",
             'mutants/add.toml:2: "add returns the sum": caught (assertion)',
             "1 mutant tested in Xs: 1 caught",
           ),
@@ -294,9 +301,11 @@ describe("catchwire changed", () => {
           const expected = (note: (of: string) => string) =>
             lines(
               "src/add.ts: gained code, and no added or changed mutant names it as its file",
-              `2 source files gained code since main, 1 with no added or changed mutant; 1 mutant added or changed${note("comparison")}`,
+              `2 source files gained code since main, 1 with no added or changed mutant; 1 mutant added or changed, 2 selected by changed files${note("comparison")}`,
+              'mutants/add.toml:2: "add returns the sum": caught (assertion)',
+              'mutants/add.toml:9: "add is named add": caught (assertion)',
               'mutants/mul.toml:2: "mul multiplies": caught (assertion)',
-              `1 mutant tested in Xs: 1 caught${note("run")}`,
+              `3 mutants tested in Xs: 3 caught${note("run")}`,
             );
           yield* writeTree(root, change);
           const uncommitted = yield* changedIn(root);
@@ -334,9 +343,11 @@ describe("catchwire changed", () => {
         expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
           code: 0,
           stdout: lines(
-            "1 source file gained code since main; 1 mutant added or changed",
+            "1 source file gained code since main; 1 mutant added or changed, 2 selected by changed files",
+            'mutants/add.toml:2: "add returns the sum": caught (assertion)',
+            'mutants/add.toml:9: "add is named add": caught (assertion)',
             'mutants/add.toml:16: "sub returns the difference": caught (assertion)',
-            "1 mutant tested in Xs: 1 caught",
+            "3 mutants tested in Xs: 3 caught",
           ),
           stderr: "",
         });
@@ -346,14 +357,21 @@ describe("catchwire changed", () => {
     it.effect("checks only added or changed mutants without a [changed] table", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo({ ...base, "catchwire.toml": fakeConfig() });
-        yield* commitTree(root, { "src/add.ts": subSource });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}export const three = 3;\n` });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
-        yield* commitTree(root, { "mutants/sub.toml": subMutant });
+        yield* commitTree(root, {
+          "src/sub.ts": subSource,
+          "mutants/sub.toml": sourceMutant("sub returns the difference", {
+            file: "src/sub.ts",
+            find: "a - b",
+            replace: "a + b",
+          }),
+        });
         const result = yield* changedIn(root);
         expect({ ...result, stdout: timeless(result.stdout) }).toStrictEqual({
           code: 0,
           stdout: lines(
-            "0 source files gained code since main; 1 mutant added or changed",
+            "0 source files gained code since main; 1 mutant added or changed, 0 selected by changed files",
             'mutants/sub.toml:2: "sub returns the difference": caught (assertion)',
             "1 mutant tested in Xs: 1 caught",
           ),

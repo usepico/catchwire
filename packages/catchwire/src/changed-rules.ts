@@ -1,6 +1,7 @@
 import * as Equal from "effect/Equal";
 import * as Glob from "effect/Glob";
 import { type Catalog, mutantsOf } from "./catalog.ts";
+import { identityOf } from "./mutant.ts";
 import type { RepoConfig } from "./repo-config.ts";
 import { type Planned, plannedMutants } from "./selection.ts";
 
@@ -49,7 +50,7 @@ export const addedMutants = (
     const before = base.get(catalog.path);
     const kept = before === undefined ? [] : mutantsOf(before);
     return plannedMutants([catalog]).filter(
-      ({ mutant }) => !kept.some((old) => Equal.equals(old, mutant)),
+      ({ mutant }) => !kept.some((old) => Equal.equals(identityOf(old), identityOf(mutant))),
     );
   });
 

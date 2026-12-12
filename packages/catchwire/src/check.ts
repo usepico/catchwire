@@ -5,7 +5,18 @@ import { editProblems } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
 import { harnessProblems, type Harnesses } from "./harness-choice.ts";
 import type { Catcher } from "./mutant.ts";
-import { type Finding, place, type Problem, shownPath } from "./problem.ts";
+import { type Finding, place, type Problem, quoted, shownPath } from "./problem.ts";
+import { isExclusion } from "./repo-path.ts";
+
+export const selectFindings = (
+  globs: ReadonlyArray<string>,
+  files: Pick<Files, "matchedGlobs">,
+): ReadonlyArray<Finding> =>
+  globs.flatMap((glob, index) =>
+    isExclusion(glob) || files.matchedGlobs.has(glob)
+      ? []
+      : [{ key: [index], message: `select glob ${quoted(glob)} matches no file` }],
+  );
 
 const testProblems = (catcher: Catcher, files: Files): ReadonlyArray<Finding> => {
   const state = files.tests.get(catcher.test) ?? { problem: "does not exist" };
@@ -50,6 +61,11 @@ export const catalogProblems = (
   const duplicates = duplicateIds();
   return catalogs.flatMap((catalog) => [
     ...catalog.problems,
+    ...selectFindings(catalog.select, files).map(({ key, message }) => ({
+      file: catalog.path,
+      line: catalog.lineOf(["select", ...key]),
+      message,
+    })),
     ...catalog.entries.flatMap((entry, index) => {
       if (Result.isFailure(entry)) return entry.failure;
       const mutant = entry.success;
@@ -58,6 +74,10 @@ export const catalogProblems = (
         ...editProblems(mutant.edits, files),
         ...testProblems(mutant.catcher, files),
         ...harnessProblems(mutant.catcher, harnesses),
+        ...selectFindings(mutant.select, files).map(({ key, message }) => ({
+          key: ["select", ...key],
+          message,
+        })),
       ];
       return findings.map(({ key, message }) => ({
         file: catalog.path,

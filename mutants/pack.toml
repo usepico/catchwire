@@ -1,3 +1,5 @@
+select = ["packages/*/package.json"]
+
 [[mutant]]
 id = "pack bundles each bin with its dependencies, so the tarball installs none"
 file = "scripts/pack.ts"

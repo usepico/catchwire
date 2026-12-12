@@ -9,7 +9,8 @@ import { catchwireIn, exampleRepo, type Tree } from "./example-repo.ts";
 
 // A harness that speaks the protocol and decides each status from the catcher's title:
 // "expect <text>" passes while the catcher's test file holds <text> and fails otherwise;
-// "<file> contains <text>" passes while <file> contains <text> and fails otherwise;
+// "<file> contains <text>" passes while <file> contains <text> and fails otherwise; "asserts"
+// passes while every line of the catcher's test that reads "<file> contains <text>" holds;
 // "absent" and "skipped" report not-found and skipped; "crash", "hang", "garble" and
 // "wrong id" misbehave only while a mutant is applied, and pass on the unmutated source;
 // "vanish" reports not-found while a mutant is applied; "extra line" fails and then writes a
@@ -99,6 +100,13 @@ const handle = (line) => {
   const contains = /^(\\S+) contains (.+)$/s.exec(title);
   if (contains) {
     const holds = readFileSync(contains[1], "utf8").includes(contains[2]);
+    return holds ? reply("passed") : reply("failed", { reason: "assertion" });
+  }
+  if (title === "asserts") {
+    const holds = readFileSync(run.test, "utf8")
+      .split("\\n")
+      .map((line) => /^(\\S+) contains (.+)$/.exec(line))
+      .every((assertion) => !assertion || readFileSync(assertion[1], "utf8").includes(assertion[2]));
     return holds ? reply("passed") : reply("failed", { reason: "assertion" });
   }
   if (title.startsWith("expect ")) {

@@ -1,3 +1,11 @@
+select = [
+  "packages/catchwire/src/run-*.ts",
+  "packages/catchwire/src/worker-pool.ts",
+  "packages/catchwire/src/json-report.ts",
+  "packages/catchwire/src/mutant-run.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "each worker writes a mutant's files into its own copy"
 file = "packages/catchwire/src/mutant-run.ts"

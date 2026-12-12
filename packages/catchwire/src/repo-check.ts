@@ -1,15 +1,15 @@
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { type Catalog, mutantsOf, parseCatalog, unreadableCatalog } from "./catalog.ts";
-import { catalogProblems } from "./check.ts";
-import { fileText, repoFiles } from "./files.ts";
+import { catalogProblems, selectFindings } from "./check.ts";
+import { fileText, globFiles, repoFiles } from "./files.ts";
 import { harnessesOf } from "./harness-choice.ts";
 import type { Mutant } from "./mutant.ts";
 import { type Problem, problemLine, quoted } from "./problem.ts";
 import { configFile, type RepoConfig } from "./repo-config.ts";
+import { isExclusion } from "./repo-path.ts";
 import { summaryLine } from "./summary.ts";
 import type { LineOf } from "./toml-document.ts";
 
@@ -20,17 +20,10 @@ export class ProblemsFound extends Schema.TaggedError<
 
 export const catalogPaths = (root: string, patterns: ReadonlyArray<string>, lineOf: LineOf) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const paths = new Set<string>();
     const problems: Problem[] = [];
     for (const [index, pattern] of patterns.entries()) {
-      const matched = yield* Effect.filter(yield* fs.glob(pattern, { root }), (found) =>
-        fs.stat(path.join(root, found)).pipe(
-          Effect.map((info) => info.type === "File"),
-          Effect.orElseSucceed(() => true),
-        ),
-      );
+      const matched = yield* globFiles(root, pattern);
       if (matched.length === 0)
         problems.push({
           file: configFile,
@@ -51,17 +44,26 @@ export const readCatalog = (root: string, file: string) =>
       : parseCatalog(file, read.text);
   });
 
-const filesOf = (root: string, mutants: ReadonlyArray<Mutant>) =>
-  repoFiles(
-    root,
-    new Set(
+const filesOf = (
+  root: string,
+  config: RepoConfig,
+  catalogs: ReadonlyArray<Catalog>,
+  mutants: ReadonlyArray<Mutant>,
+) =>
+  repoFiles(root, {
+    sources: new Set(
       mutants.flatMap(({ edits, catcher }) => [
         ...edits.map(({ file }) => file),
         ...("lines" in catcher && catcher.lines.length > 0 ? [catcher.test] : []),
       ]),
     ),
-    new Set(mutants.map(({ catcher }) => catcher.test)),
-  );
+    tests: new Set(mutants.map(({ catcher }) => catcher.test)),
+    globs: [
+      ...(config.select?.always ?? []),
+      ...catalogs.flatMap(({ select }) => select),
+      ...mutants.flatMap(({ select }) => select),
+    ].filter((glob) => !isExclusion(glob)),
+  });
 
 export const checkRepo = (root: string, config: RepoConfig, lineOf: LineOf) =>
   Effect.gen(function* () {
@@ -70,8 +72,16 @@ export const checkRepo = (root: string, config: RepoConfig, lineOf: LineOf) =>
       readCatalog(root, file),
     );
     const mutants = catalogs.flatMap(mutantsOf);
-    const files = yield* filesOf(root, mutants);
-    const problems = [...found.problems, ...catalogProblems(catalogs, harnessesOf(config), files)];
+    const files = yield* filesOf(root, config, catalogs, mutants);
+    const problems = [
+      ...found.problems,
+      ...selectFindings(config.select?.always ?? [], files).map(({ key, message }) => ({
+        file: configFile,
+        line: lineOf(["select", "always", ...key]),
+        message,
+      })),
+      ...catalogProblems(catalogs, harnessesOf(config), files),
+    ];
     return { catalogs, mutants, files, problems };
   });
 

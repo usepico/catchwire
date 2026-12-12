@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { type Catalog, mutantLine } from "./catalog.ts";
 import type { Mutant } from "./mutant.ts";
 import { quoted } from "./problem.ts";
-import { RepoPath } from "./repo-path.ts";
+import { isUnder, RepoPath } from "./repo-path.ts";
 import { issueFindings } from "./schema-issues.ts";
 
 export class UsageError extends Schema.TaggedError<UsageError, { readonly brand: unique symbol }>()(
@@ -31,9 +31,6 @@ export const parseShard = (text: string): Shard | undefined => {
 };
 
 const decodePath = Schema.decodeUnknownResult(RepoPath);
-
-const isUnder = (file: string, directory: string): boolean =>
-  directory === "." || file === directory || file.startsWith(`${directory}/`);
 
 export const catalogFilter = (
   args: ReadonlyArray<string>,

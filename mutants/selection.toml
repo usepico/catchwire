@@ -1,6 +1,12 @@
+select = [
+  "packages/catchwire/src/selection.ts",
+  "packages/catchwire/src/run-command.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "a path selects the catalogs under it, not those that only start with its name"
-file = "packages/catchwire/src/selection.ts"
+file = "packages/catchwire/src/repo-path.ts"
 find = 'file.startsWith(`${directory}/`)'
 replace = 'file.startsWith(directory)'
 catcher = { test = "packages/catchwire/src/run-selection.test.ts", title = "runs only the mutants of the catalogs under the given paths" }

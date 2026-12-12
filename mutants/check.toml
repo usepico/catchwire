@@ -1,3 +1,21 @@
+select = [
+  "packages/catchwire/src/check*.ts",
+  "packages/catchwire/src/repo-check.ts",
+  "packages/catchwire/src/catalog*.ts",
+  "packages/catchwire/src/mutant.ts",
+  "packages/catchwire/src/edit-plan.ts",
+  "packages/catchwire/src/harness-choice.ts",
+  "packages/catchwire/src/repo-path.ts",
+  "packages/catchwire/src/repo-config.ts",
+  "packages/catchwire/src/files.ts",
+  "packages/catchwire/src/problem.ts",
+  "packages/catchwire/src/summary.ts",
+  "packages/catchwire/src/toml-document.ts",
+  "packages/catchwire/src/schema-issues.ts",
+  "packages/catchwire/src/utf8-text.ts",
+  "packages/catchwire/test/**",
+]
+
 [[mutant]]
 id = "two mutants with one id are a problem"
 file = "packages/catchwire/src/check.ts"
@@ -60,14 +78,14 @@ catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 1 when
 
 [[mutant]]
 id = "a catalog glob counts files, not directories"
-file = "packages/catchwire/src/repo-check.ts"
+file = "packages/catchwire/src/files.ts"
 find = 'Effect.map((info) => info.type === "File"),'
 replace = "Effect.map(() => true),"
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "checks only the files a catalog glob matches, not directories" }
 
 [[mutant]]
 id = "a catalog glob match that cannot be read stays, so check names it"
-file = "packages/catchwire/src/repo-check.ts"
+file = "packages/catchwire/src/files.ts"
 find = "Effect.orElseSucceed(() => true),"
 replace = "Effect.orElseSucceed(() => false),"
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "names a catalog that is a dangling symlink and checks the others" }
@@ -115,10 +133,10 @@ catcher = { test = "packages/catchwire/src/catalog.test.ts", title = "names a mu
 id = "an absolute path in a catalog is a problem"
 file = "packages/catchwire/src/repo-path.ts"
 find = '''
-const absolute = (path: string): string | undefined =>
+const absolute = (path: string, written = path): string | undefined =>
   path.startsWith("/")'''
 replace = '''
-const absolute = (path: string): string | undefined =>
+const absolute = (path: string, written = path): string | undefined =>
   path.startsWith("//")'''
 catcher = { test = "packages/catchwire/src/repo-path.test.ts", title = "fails an absolute edit path" }
 
@@ -188,7 +206,10 @@ catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when
 [[mutant]]
 id = "a catalog glob that leaves the repo root is an error"
 file = "packages/catchwire/src/repo-path.ts"
-find = "export const RepoGlob = Schema.NonEmptyString.check(Schema.makeFilter(globProblem));"
+find = '''
+export const RepoGlob = Schema.NonEmptyString.check(
+  Schema.makeFilter((pattern) => globProblem(pattern)),
+);'''
 replace = "export const RepoGlob = Schema.NonEmptyString;"
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "exits 2 when a catalog glob leaves the repo root" }
 
