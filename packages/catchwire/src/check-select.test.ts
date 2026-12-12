@@ -41,6 +41,28 @@ describe("catchwire check reads select globs", () => {
       }),
     );
 
+    it.effect(
+      "reports a select glob at its key's line in a one-line list, else at its entry's",
+      () =>
+        Effect.gen(function* () {
+          expect(
+            yield* checked({
+              ...addRepo,
+              "catchwire.toml": `${config}\n[select]\nalways = ["nowhere/**"]\n`,
+              "mutants/add.toml": `select = [\n  "src/**",\n  "srcx/**",\n]\n\n${addMutant}`,
+            }),
+          ).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              'catchwire.toml:8: select glob "nowhere/**" matches no file',
+              'mutants/add.toml:3: select glob "srcx/**" matches no file',
+              "2 problems in catchwire.toml and 1 catalog",
+            ),
+            stderr: "",
+          });
+        }),
+    );
+
     it.effect("reports a select glob that leaves the repo, as it reports any glob", () =>
       Effect.gen(function* () {
         expect(

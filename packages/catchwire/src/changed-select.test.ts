@@ -33,7 +33,7 @@ const add = (more = "") =>
     file: "src/add.ts",
     find: "a + b",
     replace: "a * b",
-    test: "checks/add.txt",
+    test: "src/add.test.ts",
     more,
   });
 const sub = (more = "") =>
@@ -41,7 +41,7 @@ const sub = (more = "") =>
     file: "src/sub.ts",
     find: "a - b",
     replace: "a + b",
-    test: "checks/sub.txt",
+    test: "src/sub.test.ts",
     more,
   });
 const mul = mutant("mul returns the product", {
@@ -51,10 +51,16 @@ const mul = mutant("mul returns the product", {
   test: "checks/mul.txt",
 });
 
+const config = (extra = "") =>
+  fakeConfig([], extra).replace(
+    'tests = ["checks/*.txt"]',
+    'tests = ["checks/*.txt", "src/*.test.ts"]',
+  );
+
 const math = (select: string, more = "") => `${select}\n\n${add()}\n${sub(more)}`;
 
 const base: Tree = {
-  "catchwire.toml": fakeConfig(),
+  "catchwire.toml": config(),
   "harness.cjs": fakeHarness,
   "bun.lock": "{}\n",
   "src/add.ts": "export const add = (a, b) => a + b;\n",
@@ -64,8 +70,8 @@ const base: Tree = {
   "lib/mul.ts": "export const mul = (a, b) => a * b;\n",
   "docs/guide.md": "# guide\n",
   "notes/todo.md": "# todo\n",
-  "checks/add.txt": "src/add.ts contains a + b\n",
-  "checks/sub.txt": "src/sub.ts contains a - b\n",
+  "src/add.test.ts": "src/add.ts contains a + b\n",
+  "src/sub.test.ts": "src/sub.ts contains a - b\n",
   "checks/mul.txt": "lib/mul.ts contains a * b\n",
   "mutants/math.toml": math('select = ["src/**"]'),
   "mutants/other.toml": `select = ["lib/**"]\n\n${mul}`,
@@ -117,7 +123,7 @@ describe("catchwire changed selects existing mutants by the changed paths", () =
     it.effect("runs the mutants of a changed catcher test, and exits 1 when one survives", () =>
       Effect.gen(function* () {
         const result = yield* changedAfter({ ...base, "mutants/math.toml": math("") }, (root) =>
-          commitTree(root, { "checks/add.txt": "" }),
+          commitTree(root, { "src/add.test.ts": "" }),
         );
         expect(result).toStrictEqual({
           code: 1,
@@ -240,10 +246,10 @@ catcher = { test = "checks", harness = "fake" }
 
     it.effect("runs every mutant when a changed file matches [select] always, and only then", () =>
       Effect.gen(function* () {
-        const config = fakeConfig([], '\n[select]\nalways = ["catchwire.toml"]\n');
-        const tree = { ...base, "catchwire.toml": config };
+        const always = config('\n[select]\nalways = ["catchwire.toml"]\n');
+        const tree = { ...base, "catchwire.toml": always };
         const everything = yield* changedAfter(tree, (root) =>
-          commitTree(root, { "catchwire.toml": `${config}# a comment\n` }),
+          commitTree(root, { "catchwire.toml": `${always}# a comment\n` }),
         );
         expect(everything).toStrictEqual({
           code: 0,
@@ -296,23 +302,82 @@ catcher = { test = "checks", harness = "fake" }
       }),
     );
 
-    it.effect("counts uncommitted and untracked files", () =>
+    it.effect(
+      "runs its catalog's selection when a catcher's test loses an assertion, committed or not",
+      () =>
+        Effect.gen(function* () {
+          const weakened = { "src/add.test.ts": "" };
+          const committed = yield* changedAfter(base, (root) => commitTree(root, weakened));
+          const uncommitted = yield* changedAfter(base, (root) => writeTree(root, weakened));
+          const dirty = "; the working tree has uncommitted changes";
+          const verdicts = [
+            'mutants/math.toml:4: "add returns the sum": survived (every test passed)',
+            subCaught,
+          ];
+          expect([committed, uncommitted]).toStrictEqual([
+            {
+              code: 1,
+              stdout: lines(
+                selectedSummary(2),
+                ...verdicts,
+                "2 mutants tested in Xs: 1 caught, 1 survived",
+              ),
+              stderr: "",
+            },
+            {
+              code: 1,
+              stdout: lines(
+                `${selectedSummary(2)}${dirty}, and the comparison included them`,
+                ...verdicts,
+                `2 mutants tested in Xs: 1 caught, 1 survived${dirty}, and the run included them`,
+              ),
+              stderr: "",
+            },
+          ]);
+        }),
+    );
+
+    it.effect("counts an untracked file", () =>
       Effect.gen(function* () {
         const result = yield* changedAfter(base, (root) =>
-          writeTree(root, { "checks/add.txt": "", "lib/new.ts": "export const x = 1;\n" }),
+          writeTree(root, { "lib/new.ts": "export const x = 1;\n" }),
         );
         const dirty = "; the working tree has uncommitted changes";
         expect(result).toStrictEqual({
-          code: 1,
+          code: 0,
           stdout: lines(
-            `${selectedSummary(2)}${dirty}, and the comparison included them`,
-            'mutants/math.toml:4: "add returns the sum": survived (every test passed)',
+            `${selectedSummary(1)}${dirty}, and the comparison included them`,
             mulCaught,
-            `2 mutants tested in Xs: 1 caught, 1 survived${dirty}, and the run included them`,
+            `1 mutant tested in Xs: 1 caught${dirty}, and the run included them`,
           ),
           stderr: "",
         });
       }),
+    );
+
+    it.effect(
+      "reads a ! glob wherever it stands, and across a catalog's and a mutant's select",
+      () =>
+        Effect.gen(function* () {
+          const readme = (root: string) => commitTree(root, { "src/README.md": "# math, again\n" });
+          const first = yield* changedAfter(
+            { ...base, "mutants/math.toml": math('select = ["!src/**/*.md", "src/**"]') },
+            readme,
+          );
+          expect(first).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+          const mutantOnly = yield* changedAfter(
+            {
+              ...base,
+              "mutants/math.toml": math('select = ["src/**"]', 'select = ["!src/**/*.md"]\n'),
+            },
+            readme,
+          );
+          expect(mutantOnly).toStrictEqual({
+            code: 0,
+            stdout: lines(selectedSummary(1), addCaught, "1 mutant tested in Xs: 1 caught"),
+            stderr: "",
+          });
+        }),
     );
 
     it.effect("counts a mutant that is added and selected once, as added", () =>
@@ -321,12 +386,12 @@ catcher = { test = "checks", harness = "fake" }
           file: "src/add.ts",
           find: "add =",
           replace: "plus =",
-          test: "checks/add.txt",
+          test: "src/add.test.ts",
         });
         const root = yield* branchedRepo(base);
         yield* commitTree(root, {
           "src/helper.ts": "export const helper = 1; // one\n",
-          "checks/add.txt": "src/add.ts contains a + b\nsrc/add.ts contains add =\n",
+          "src/add.test.ts": "src/add.ts contains a + b\nsrc/add.ts contains add =\n",
           "mutants/math.toml": `${math('select = ["src/**"]')}\n${named}`,
         });
         const text = yield* changedIn(root);

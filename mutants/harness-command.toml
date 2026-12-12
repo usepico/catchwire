@@ -1,4 +1,8 @@
-select = ["packages/harness-command/**", "packages/protocol/**"]
+select = [
+  "packages/harness-command/src/**",
+  "packages/harness-command/test/**",
+  "packages/protocol/src/**",
+]
 
 [[mutant]]
 id = "catchwire-command matches the catcher's title literally"

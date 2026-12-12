@@ -262,9 +262,10 @@ Problems found:
   that does not exist;
 - a path that leaves the repo, per [`catchwire.toml`](#catchwiretoml);
 - a select glob without `!`, in `[select] always`, a catalog's `select` or a mutant's, that matches
-  no file in the working tree, at the line of that glob: `select glob "srcx/**" matches no file`,
-  worded like the catalog glob problem, as ESLint says `No files matching the pattern "x" were
-  found`. A glob that matches only a directory counts as matching none, since no changed path
+  no file in the working tree, at the line of that entry of the list, as for a catalog glob, which
+  is the line of the `select` or `always` key when the list stands on one line:
+  `select glob "srcx/**" matches no file`, worded like the catalog glob problem, as ESLint says
+  `No files matching the pattern "x" were found`. A glob that matches only a directory counts as matching none, since no changed path
   matches it, so a moved directory cannot empty a selection unseen. A `!` glob that matches nothing
   excludes nothing, and is no problem.
 
