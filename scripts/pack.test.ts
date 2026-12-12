@@ -39,7 +39,7 @@ const packed = Effect.gen(function* () {
     fs.readFileString(`${root}/packages/catchwire/package.json`),
     Schema.decodeUnknownEffect(Manifest),
   );
-  const result = yield* output("bun", ["scripts/pack.ts"]);
+  const result = yield* output("bun", ["run", "pack"]);
   expect(result.code, result.stderr).toBe(0);
   const tarball = `${root}/dist/usepico-catchwire-${source.version}.tgz`;
   const listing = yield* output("tar", ["-tzf", tarball]);
