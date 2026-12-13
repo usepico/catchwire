@@ -1,6 +1,6 @@
 # catchwire
 
-Hand-written mutation testing: each mutant names a behavior and the test that must catch it.
+Mutation testing that breaks each named behavior and checks that its test catches it.
 
 ```sh
 catchwire check   # validate catchwire.toml and every catalog it names, without running a test

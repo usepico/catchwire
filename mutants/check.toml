@@ -176,6 +176,13 @@ replace = "withSubcommands(["
 catcher = { test = "packages/catchwire/src/check.test.ts", title = "lists check in its help" }
 
 [[mutant]]
+id = "catchwire --help states what catchwire does"
+file = "packages/catchwire/src/catchwire.ts"
+find = "Mutation testing that breaks each named behavior and checks that its test catches it."
+replace = "Mutation testing."
+catcher = { test = "packages/catchwire/src/catchwire.test.ts", title = "states what catchwire does in its help" }
+
+[[mutant]]
 id = "check counts the mutants and catalogs it checked"
 file = "packages/catchwire/src/summary.ts"
 find = '${count(checked.mutants, "mutant")} in'

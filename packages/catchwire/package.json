@@ -2,7 +2,7 @@
   "name": "@usepico/catchwire",
   "version": "0.1.2",
   "private": true,
-  "description": "Hand-written mutation testing: each mutant names a behavior and the test that must catch it.",
+  "description": "Mutation testing that breaks each named behavior and checks that its test catches it.",
   "license": "MIT",
   "bin": {
     "catchwire": "./src/main.ts"
