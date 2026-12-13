@@ -16,7 +16,7 @@ import { runCommand } from "./run-command.ts";
 
 const root = Command.make("catchwire").pipe(
   Command.withDescription(
-    "Hand-written mutation testing: each mutant names a behavior and the test that must catch it.",
+    "Mutation testing that breaks each named behavior and checks that its test catches it.",
   ),
   Command.withSubcommands([checkCommand, runCommand, changedCommand, diffCommand]),
 );
