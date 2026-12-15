@@ -49,10 +49,9 @@ catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "rea
 [[mutant]]
 id = "a ! glob in a mutant's select excludes a path its catalog's select matches"
 file = "packages/catchwire/src/path-selection.ts"
-find = "const selected = selectRule([...catalog.select, ...mutant.select]);"
+find = "selectRule([...catalog.select, ...mutant.select]);"
 replace = '''
-  const selected = (path: string) =>
-    selectRule(catalog.select)(path) || selectRule(mutant.select)(path);'''
+    (path: string) => selectRule(catalog.select)(path) || selectRule(mutant.select)(path);'''
 catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "reads a ! glob wherever it stands, and across a catalog's and a mutant's select" }
 
 [[mutant]]
@@ -247,3 +246,31 @@ file = "packages/catchwire/src/repo-path.ts"
 find = "globProblem(isExclusion(glob) ? glob.slice(1) : glob, glob)"
 replace = "globProblem(isExclusion(glob) ? glob.slice(1) : glob)"
 catcher = { test = "packages/catchwire/src/check-select.test.ts", title = "reports a select glob that leaves the repo, as it reports any glob" }
+
+[[mutant]]
+id = "under --direct, a select glob selects no mutant"
+file = "packages/catchwire/src/path-selection.ts"
+find = "direct ? () => false : "
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "selects no existing mutant through a select glob under --direct" }
+
+[[mutant]]
+id = "changed --direct selects existing mutants only through their files and catcher tests"
+file = "packages/catchwire/src/changed-command.ts"
+find = "change.paths, direct)"
+replace = "change.paths, false)"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "selects no existing mutant through a select glob under --direct" }
+
+[[mutant]]
+id = "under --direct, a changed file that [select] always matches still selects every mutant"
+file = "packages/catchwire/src/path-selection.ts"
+find = "const everything = paths.some(selectRule(always));"
+replace = "const everything = !direct && paths.some(selectRule(always));"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs every mutant under --direct when a changed file matches [select] always" }
+
+[[mutant]]
+id = "under --direct, the added and changed mutants still run"
+file = "packages/catchwire/src/changed-command.ts"
+find = "const keys = new Set([...addedKeys, ...selected.map(keyOf)]);"
+replace = "const keys = new Set([...(direct ? [] : addedKeys), ...selected.map(keyOf)]);"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs an added mutant under --direct, and no other" }

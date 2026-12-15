@@ -92,11 +92,15 @@ const decodeSummary = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ changed: Schema.Int, selected: Schema.Int })),
 );
 
-const changedAfter = <E, R>(tree: Tree, change: (root: string) => Effect.Effect<unknown, E, R>) =>
+const changedAfter = <E, R>(
+  tree: Tree,
+  change: (root: string) => Effect.Effect<unknown, E, R>,
+  flags: ReadonlyArray<string> = [],
+) =>
   Effect.gen(function* () {
     const root = yield* branchedRepo(tree);
     yield* change(root);
-    const result = yield* changedIn(root);
+    const result = yield* changedIn(root, "main", flags);
     return { ...result, stdout: timeless(result.stdout) };
   });
 
@@ -428,6 +432,98 @@ catcher = { test = "checks", harness = "fake" }
         ]);
         const summary = yield* decodeSummary(json.stdout.trim().split("\n").at(-1));
         expect({ code: json.code, ...summary }).toStrictEqual({ code: 0, changed: 1, selected: 2 });
+      }),
+    );
+
+    it.effect("selects no existing mutant through a select glob under --direct", () =>
+      Effect.gen(function* () {
+        const helper = (root: string) =>
+          commitTree(root, { "src/helper.ts": "export const helper = 1; // one\n" });
+        const text = yield* changedAfter(base, helper, ["--direct"]);
+        expect(text).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+        const json = yield* changedAfter(base, helper, ["--direct", "--json"]);
+        const summary = yield* decodeSummary(json.stdout.trim().split("\n").at(-1));
+        expect({ code: json.code, ...summary }).toStrictEqual({ code: 0, changed: 0, selected: 0 });
+      }),
+    );
+
+    it.effect("runs only the mutant whose file changed under --direct", () =>
+      Effect.gen(function* () {
+        const result = yield* changedAfter(
+          base,
+          (root) =>
+            commitTree(root, { "src/add.ts": "export const add = (a, b) => a + b; // sum\n" }),
+          ["--direct"],
+        );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(selectedSummary(1), addCaught, "1 mutant tested in Xs: 1 caught"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("runs only the mutant whose catcher test changed under --direct", () =>
+      Effect.gen(function* () {
+        const result = yield* changedAfter(
+          base,
+          (root) =>
+            commitTree(root, { "src/sub.test.ts": "src/sub.ts contains a - b\n# a note\n" }),
+          ["--direct"],
+        );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(selectedSummary(1), subCaught, "1 mutant tested in Xs: 1 caught"),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("runs every mutant under --direct when a changed file matches [select] always", () =>
+      Effect.gen(function* () {
+        const always = config('\n[select]\nalways = ["catchwire.toml"]\n');
+        const result = yield* changedAfter(
+          { ...base, "catchwire.toml": always },
+          (root) => commitTree(root, { "catchwire.toml": `${always}# a comment\n` }),
+          ["--direct"],
+        );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            selectedSummary(3),
+            addCaught,
+            subCaught,
+            mulCaught,
+            "3 mutants tested in Xs: 3 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("runs an added mutant under --direct, and no other", () =>
+      Effect.gen(function* () {
+        const minus = mutant("add does not subtract", {
+          file: "src/add.ts",
+          find: "a + b",
+          replace: "a - b",
+          test: "src/add.test.ts",
+        });
+        const result = yield* changedAfter(
+          base,
+          (root) =>
+            commitTree(root, { "mutants/math.toml": `${math('select = ["src/**"]')}\n${minus}` }),
+          ["--direct"],
+        );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            selectedSummary(0, 1),
+            'mutants/math.toml:18: "add does not subtract": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
       }),
     );
   });
