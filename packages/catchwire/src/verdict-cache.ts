@@ -42,3 +42,9 @@ export const storeCaught = (directory: string, key: string, reason: FailureReaso
     yield* fs.writeFileString(temporary, encodeEntry({ outcome: "caught", reason }));
     yield* fs.rename(temporary, entry);
   });
+
+export const forgetVerdict = (directory: string, key: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.remove(yield* entryPath(directory, key), { force: true });
+  });

@@ -2,12 +2,39 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { allCached, allTested, cached, cacheRepo, summary, textOf } from "../test/cache-repo.ts";
+import {
+  allCached,
+  allTested,
+  cached,
+  cacheRepo,
+  summary,
+  textOf,
+  touched,
+} from "../test/cache-repo.ts";
 import { outputOf, startCatchwire } from "../test/example-repo.ts";
 import { commitTree } from "../test/git-repo.ts";
-import { addCaught, lines, mulCaught, selectedSummary, subCaught } from "../test/select-repo.ts";
+import { fakeHarness } from "../test/fake-harness.ts";
+import {
+  addCaught,
+  lines,
+  mul,
+  mulCaught,
+  mutant,
+  selectedSummary,
+  subCaught,
+} from "../test/select-repo.ts";
 
 const timeoutForRepeatedRuns = 30_000;
+
+const subSurvived =
+  'mutants/math.toml:11: "sub returns the difference": survived (every test passed)';
+
+const harnessWith = (asserts: string) => {
+  const changed = fakeHarness.replace('if (title === "asserts") {', asserts);
+  return changed === fakeHarness
+    ? Effect.die("the fake harness has no asserts branch")
+    : Effect.succeed(changed);
+};
 
 const decodeLine = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -112,8 +139,6 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
           const repo = yield* cacheRepo();
           const original = "src/sub.ts contains a - b\n";
           yield* commitTree(repo.root, { "src/sub.test.ts": "# no assertion\n" });
-          const subSurvived =
-            'mutants/math.toml:11: "sub returns the difference": survived (every test passed)';
           expect(yield* repo.changed()).toStrictEqual({
             code: 1,
             stdout: lines(
@@ -153,17 +178,125 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
     );
 
     it.effect(
-      "runs a cached mutant when its catcher no longer catches it",
+      "runs a cached mutant when its catcher stops catching it, and reuses the verdict once the catcher is restored",
       () =>
         Effect.gen(function* () {
           const repo = yield* cacheRepo();
           yield* repo.changed();
+          const original = yield* textOf(`${repo.root}/src/sub.test.ts`);
           yield* commitTree(repo.root, { "src/sub.test.ts": "# no assertion\n" });
-          const result = yield* repo.changed();
-          expect(result.code).toBe(1);
-          expect(result.stdout).toContain(
-            'mutants/math.toml:11: "sub returns the difference": survived (every test passed)\n',
-          );
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              selectedSummary(3),
+              cached(addCaught),
+              subSurvived,
+              cached(mulCaught),
+              summary(1, 2, "2 caught, 1 survived"),
+            ),
+            stderr: "",
+          });
+          yield* commitTree(repo.root, { "src/sub.test.ts": original });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allCached, stderr: "" });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "stores nothing from a run whose harness writes a line that answers no request",
+      () =>
+        Effect.gen(function* () {
+          const loud = mutant("mul is checked loudly", {
+            file: "lib/mul.ts",
+            find: "a * b",
+            replace: "a - b",
+            test: "checks/mul.txt",
+          }).replace('title = "asserts"', 'title = "extra line"');
+          const repo = yield* cacheRepo({
+            "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${loud}`,
+          });
+          const first = yield* repo.changed();
+          expect(first.code).toBe(1);
+          expect(first.stdout).toContain('harness "fake" wrote a line that answers no request');
+          expect(first.stdout).not.toContain("from the cache,");
+          expect(yield* repo.entries).toStrictEqual([]);
+          expect(yield* repo.changed()).toStrictEqual(first);
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "stores nothing from a run that fails after its mutants are caught",
+      () =>
+        Effect.gen(function* () {
+          const copy = `\n[copy]\nopen = ["sh", "-c", 'cp -R . "$TMPDIR/{name}-$$" && echo "$TMPDIR/{name}-$$"']\nclose = ["false"]\n`;
+          const repo = yield* cacheRepo({}, touched, copy);
+          const first = yield* repo.changed();
+          expect({ code: first.code, stdout: first.stdout }).toStrictEqual({
+            code: 2,
+            stdout: allTested,
+          });
+          expect(yield* repo.entries).toStrictEqual([]);
+          const second = yield* repo.changed();
+          expect({ code: second.code, stdout: second.stdout }).toStrictEqual({
+            code: 2,
+            stdout: allTested,
+          });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "forgets a cached verdict once a run finds its mutant survives",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* cacheRepo();
+          yield* repo.changed();
+          yield* commitTree(repo.root, {
+            "harness.cjs": yield* harnessWith(
+              'if (title === "asserts" && run.test !== "src/sub.test.ts") {',
+            ),
+          });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allCached, stderr: "" });
+          const survived = (fromCache: boolean) => ({
+            code: 1,
+            stdout: lines(
+              selectedSummary(3),
+              fromCache ? cached(addCaught) : addCaught,
+              subSurvived,
+              fromCache ? cached(mulCaught) : mulCaught,
+              summary(fromCache ? 1 : 3, fromCache ? 2 : 0, "2 caught, 1 survived"),
+            ),
+            stderr: "",
+          });
+          expect(yield* repo.changed(["--direct", "--force"])).toStrictEqual(survived(false));
+          expect(yield* repo.changed()).toStrictEqual(survived(true));
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "forgets the cached verdicts of a catcher that fails on the unmutated source",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* cacheRepo();
+          yield* repo.changed();
+          yield* commitTree(repo.root, {
+            "harness.cjs": yield* harnessWith(
+              'if (title === "asserts" && run.test === "src/sub.test.ts") return reply("failed", { reason: "assertion" });\n  if (title === "asserts") {',
+            ),
+          });
+          const failing = {
+            code: 1,
+            stdout: lines(
+              selectedSummary(3),
+              'src/sub.test.ts: "asserts": fails on the unmutated source (assertion)',
+              "1 catcher fails on the unmutated source, so catchwire applied no mutant",
+            ),
+            stderr: "",
+          };
+          expect(yield* repo.changed(["--direct", "--force"])).toStrictEqual(failing);
+          expect(yield* repo.changed()).toStrictEqual(failing);
         }),
       timeoutForRepeatedRuns,
     );

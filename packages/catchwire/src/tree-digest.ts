@@ -1,0 +1,58 @@
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
+import * as Semaphore from "effect/Semaphore";
+
+export type Digests = ReadonlyArray<readonly [string, string]>;
+
+export const sha256 = (data: Uint8Array | string): string =>
+  new Bun.CryptoHasher("sha256").update(data).digest("hex");
+
+const failed = (error: PlatformError.PlatformError) => error.reason._tag;
+
+export const fileDigest = (file: string) =>
+  Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.readFile(file).pipe(
+      Effect.map(sha256),
+      Effect.catch((error) => Effect.succeed(failed(error))),
+    ),
+  );
+
+const walk = (
+  shown: string,
+  ancestors: ReadonlySet<string>,
+  permit: Semaphore.Semaphore,
+): Effect.Effect<Digests, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const info = yield* permit.withPermit(Effect.result(fs.stat(shown)));
+    if (Result.isFailure(info)) return [[shown, failed(info.failure)]];
+    if (info.success.type === "File") return [[shown, yield* permit.withPermit(fileDigest(shown))]];
+    if (info.success.type !== "Directory") return [[shown, info.success.type]];
+    const real = yield* permit.withPermit(
+      fs.realPath(shown).pipe(Effect.orElseSucceed(() => shown)),
+    );
+    if (ancestors.has(real)) return [[shown, "cycle"]];
+    const names = yield* permit.withPermit(Effect.result(fs.readDirectory(shown)));
+    if (Result.isFailure(names)) return [[shown, failed(names.failure)]];
+    const inside = new Set([...ancestors, real]);
+    const nested = yield* Effect.forEach(
+      names.success.toSorted(),
+      (name) => walk(path.join(shown, name), inside, permit),
+      { concurrency: "unbounded" },
+    );
+    return nested.flat();
+  });
+
+export const treeDigests = (paths: Iterable<string>) =>
+  Effect.gen(function* () {
+    const permit = yield* Semaphore.make(32);
+    const unique = [...new Set(paths)];
+    const digests = yield* Effect.forEach(unique, (root) => walk(root, new Set(), permit), {
+      concurrency: "unbounded",
+    });
+    return new Map(unique.map((root, index) => [root, digests[index] ?? []]));
+  });

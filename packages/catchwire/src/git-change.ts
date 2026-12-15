@@ -80,12 +80,6 @@ export const changeSince = (base: string, head?: string) =>
     };
   });
 
-export const filesUnder = (directory: string) =>
-  Effect.map(
-    git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", directory]),
-    nul,
-  );
-
 const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/u;
 
 const addedLineNumbers = (patch: string): ReadonlyArray<number> =>

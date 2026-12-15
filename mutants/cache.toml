@@ -1,6 +1,7 @@
 select = [
   "packages/catchwire/src/cache-key.ts",
   "packages/catchwire/src/cached-run.ts",
+  "packages/catchwire/src/tree-digest.ts",
   "packages/catchwire/src/verdict-cache.ts",
   "packages/catchwire/test/cache-repo.ts",
 ]
@@ -36,8 +37,11 @@ catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "neve
 [[mutant]]
 id = "the cache stores only caught verdicts"
 file = "packages/catchwire/src/cached-run.ts"
-find = 'if (verdict.kind === "caught") caught.push({ entry, reason: verdict.reason });'
-replace = 'caught.push({ entry, reason: verdict.kind === "caught" ? verdict.reason : "assertion" });'
+find = """
+          if (verdict.kind === "caught") outcome.caught.push({ entry, reason: verdict.reason });
+          else outcome.failed.push(entry);"""
+replace = """
+          outcome.caught.push({ entry, reason: verdict.kind === "caught" ? verdict.reason : "assertion" });"""
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "never stores a verdict other than caught" }
 
 [[mutant]]
@@ -125,23 +129,86 @@ catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a m
 [[mutant]]
 id = "the cache key covers the content of the catcher's test"
 file = "packages/catchwire/src/cache-key.ts"
-find = "tests: contentsOf(tests.get(entry.mutant.catcher.test) ?? [], digests),"
+find = "tests: tests.get(entry.mutant.catcher.test) ?? [],"
 replace = "tests: [],"
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "runs a mutant again when a comment in its catcher's test changes" }
 
 [[mutant]]
 id = "the cache key covers every file under a catcher's directory"
-file = "packages/catchwire/src/cache-key.ts"
-find = 'if (type !== "Directory") return [test];'
-replace = 'if (type !== "File") return [test];'
+file = "packages/catchwire/src/tree-digest.ts"
+find = "return nested.flat();"
+replace = 'return [[shown, "Directory"]];'
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a file under its catcher's directory changes" }
 
 [[mutant]]
-id = "the cache key covers untracked files under a catcher's directory"
-file = "packages/catchwire/src/git-change.ts"
-find = '"--cached", "--others", "--exclude-standard",'
-replace = '"--cached",'
-catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a file under its catcher's directory changes" }
+id = "the cache key follows symbolic links under a catcher's directory"
+file = "packages/catchwire/src/tree-digest.ts"
+find = "fs.stat(shown)"
+replace = "fs.lstat(shown)"
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when an ignored or linked file under its catcher's directory changes" }
+
+[[mutant]]
+id = "the cache key covers the catcher's title"
+file = "packages/catchwire/src/cache-key.ts"
+find = "{ title: catcher.title }"
+replace = "{}"
+catcher = { test = "packages/catchwire/src/cache-fields.test.ts", title = "runs a mutant again when the catcher's title changes" }
+
+[[mutant]]
+id = "the cache key covers the catcher's pinned lines"
+file = "packages/catchwire/src/cache-key.ts"
+find = "{ lines: catcher.lines }"
+replace = "{}"
+catcher = { test = "packages/catchwire/src/cache-fields.test.ts", title = "runs a mutant again when the catcher's lines changes" }
+
+[[mutant]]
+id = "the cache key covers the catcher's harness"
+file = "packages/catchwire/src/cache-key.ts"
+find = "...(catcher.harness === undefined ? {} : { harness: catcher.harness }),"
+replace = ""
+catcher = { test = "packages/catchwire/src/cache-fields.test.ts", title = "runs a mutant again when the catcher's harness changes" }
+
+[[mutant]]
+id = "the cache key covers the find of every edit"
+file = "packages/catchwire/src/cache-key.ts"
+find = "edits: edits.map(({ file, find, replace }) => ({ file, find, replace })),"
+replace = 'edits: edits.map(({ file, replace }) => ({ file, find: "", replace })),'
+catcher = { test = "packages/catchwire/src/cache-fields.test.ts", title = "runs a mutant again when the find of an also edit changes" }
+
+[[mutant]]
+id = "the cache stores nothing from a run whose harness writes a line no request asked for"
+file = "packages/catchwire/src/cached-run.ts"
+find = "outcome.unsolicited === 0 &&"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "stores nothing from a run whose harness writes a line that answers no request" }
+
+[[mutant]]
+id = "the cache stores nothing from a run that fails for a reason other than its verdicts"
+file = "packages/catchwire/src/cached-run.ts"
+find = "(reason) => Cause.isFailReason(reason) && reason.error instanceof RunFailed,"
+replace = "() => true,"
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "stores nothing from a run that fails after its mutants are caught" }
+
+[[mutant]]
+id = "a verdict other than caught removes the cached verdict of its mutant"
+file = "packages/catchwire/src/cached-run.ts"
+find = "else outcome.failed.push(entry);"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "forgets a cached verdict once a run finds its mutant survives" }
+
+[[mutant]]
+id = "a catcher that fails on the unmutated source removes the cached verdicts of its mutants"
+file = "packages/catchwire/src/cached-run.ts"
+find = "outcome.failed.push(...order.filter((entry) => catchers.has(catcherKey(entry))));"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "forgets the cached verdicts of a catcher that fails on the unmutated source" }
+
+[[mutant]]
+id = "forgetting a verdict removes its cache entry"
+file = "packages/catchwire/src/verdict-cache.ts"
+find = "yield* fs.remove(yield* entryPath(directory, key), { force: true });"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "forgets a cached verdict once a run finds its mutant survives" }
 
 [[mutant]]
 id = "a cache entry that does not decode as caught is a miss"

@@ -134,6 +134,45 @@ describe("the cache key of catchwire changed --direct", () => {
     );
 
     it.effect(
+      "runs a mutant again when an ignored or linked file under its catcher's directory changes",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* cacheRepo(
+            {
+              "diagnostics.txt": "none\n",
+              "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${checked}`,
+              ".gitignore": "checks/ignored.txt\n",
+              "checks/ignored.txt": "one\n",
+              "fixtures/data.txt": "one\n",
+              "notes/linked.md": "one\n",
+              "checks/data": { symlink: "../fixtures" },
+              "checks/alias.md": { symlink: "../notes/linked.md" },
+              "checks/loop": { symlink: "." },
+            },
+            { ...touched, "checks/extra.txt": "one\n" },
+          );
+          const tested = lines(
+            selectedSummary(4),
+            cached(addCaught),
+            cached(subCaught),
+            cached(mulCaught),
+            checkedCaught,
+            summary(1, 3, "4 caught"),
+          );
+          expect((yield* repo.changed()).code).toBe(0);
+          yield* writeTree(repo.root, { "checks/ignored.txt": "two\n" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
+          yield* commitTree(repo.root, { "fixtures/data.txt": "two\n" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
+          yield* commitTree(repo.root, { "notes/linked.md": "two\n" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
+          expect((yield* repo.changed()).stdout).toContain(`${checkedCaught}, from the cache\n`);
+          expect(yield* repo.status).toBe("");
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
       "runs a mutant again when its entry in the catalog changes",
       () =>
         Effect.gen(function* () {

@@ -5,18 +5,25 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { mutantKeys, plannedKey } from "./cache-key.ts";
-import type { Assigned } from "./mutant-run.ts";
+import { type Assigned, catcherKey } from "./mutant-run.ts";
 import type { RepoConfig } from "./repo-config.ts";
 import { assignedIn, runMutants } from "./run-command.ts";
 import type { Reporter } from "./run-report.ts";
+import { RunFailed } from "./run-workers.ts";
 import type { Planned } from "./selection.ts";
 import type { LineOf } from "./toml-document.ts";
 import type { Verdict } from "./verdict.ts";
-import { cacheDirectory, cachedReason, storeCaught } from "./verdict-cache.ts";
+import { cacheDirectory, cachedReason, forgetVerdict, storeCaught } from "./verdict-cache.ts";
 
 interface Caught {
   readonly entry: Assigned;
   readonly reason: FailureReason;
+}
+
+interface Outcome {
+  readonly caught: Caught[];
+  readonly failed: Assigned[];
+  unsolicited: number;
 }
 
 const withCached = (
@@ -25,7 +32,7 @@ const withCached = (
   cached: ReadonlyMap<string, FailureReason>,
 ) => {
   const replayed: Verdict[] = [];
-  const caught: Caught[] = [];
+  const outcome: Outcome = { caught: [], failed: [], unsolicited: 0 };
   let next = 0;
   const replayUntil = (stop: string | undefined) =>
     Effect.suspend(() => {
@@ -46,33 +53,59 @@ const withCached = (
     });
   const wrapped: Reporter = {
     ...reporter,
+    baselineFailures: (failures) =>
+      Effect.suspend(() => {
+        const catchers = new Set(failures.map(({ entry }) => catcherKey(entry)));
+        outcome.failed.push(...order.filter((entry) => catchers.has(catcherKey(entry))));
+        return reporter.baselineFailures(failures);
+      }),
     mutant: (entry, verdict, ms) =>
       Effect.andThen(
         replayUntil(plannedKey(entry)),
         Effect.suspend(() => {
-          if (verdict.kind === "caught") caught.push({ entry, reason: verdict.reason });
+          if (verdict.kind === "caught") outcome.caught.push({ entry, reason: verdict.reason });
+          else outcome.failed.push(entry);
           return reporter.mutant(entry, verdict, ms);
         }),
       ),
     finished: (verdicts, unsolicited) =>
       Effect.andThen(
         replayUntil(undefined),
-        Effect.suspend(() => reporter.finished([...replayed, ...verdicts], unsolicited)),
+        Effect.suspend(() => {
+          outcome.unsolicited = unsolicited.length;
+          return reporter.finished([...replayed, ...verdicts], unsolicited);
+        }),
       ),
   };
-  return { reporter: wrapped, caught: () => caught };
+  return { reporter: wrapped, outcome };
 };
 
-const store = (
+const failsOnlyOnVerdicts = (outcome: Outcome, exit: Exit.Exit<unknown, unknown>): boolean =>
+  outcome.unsolicited === 0 &&
+  (Exit.isSuccess(exit) ||
+    exit.cause.reasons.every(
+      (reason) => Cause.isFailReason(reason) && reason.error instanceof RunFailed,
+    ));
+
+const settle = (
   directory: string,
   before: ReadonlyMap<string, string>,
-  caught: ReadonlyArray<Caught>,
+  outcome: Outcome,
+  exit: Exit.Exit<unknown, unknown>,
 ) =>
   Effect.gen(function* () {
-    if (caught.length === 0) return;
-    const after = yield* mutantKeys(caught.map(({ entry }) => entry));
     yield* Effect.forEach(
-      caught,
+      outcome.failed,
+      (entry) => {
+        const key = before.get(plannedKey(entry));
+        return key === undefined ? Effect.void : forgetVerdict(directory, key);
+      },
+      { concurrency: 8, discard: true },
+    );
+    if (outcome.caught.length === 0 || !failsOnlyOnVerdicts(outcome, exit)) return;
+    const after = yield* mutantKeys(outcome.caught.map(({ entry }) => entry));
+    yield* Effect.forEach(
+      outcome.caught,
       ({ entry, reason }) => {
         const key = before.get(plannedKey(entry));
         return key !== undefined && key === after.get(plannedKey(entry))
@@ -104,7 +137,7 @@ export const runWithCache = (
           }),
         { concurrency: 16, discard: true },
       );
-    const { reporter, caught } = withCached(options.reporter, assignedIn(config, planned), cached);
+    const { reporter, outcome } = withCached(options.reporter, assignedIn(config, planned), cached);
     const uncached = planned.filter((entry) => !cached.has(plannedKey(entry)));
     const keys = new Set(uncached.map(plannedKey));
     const run =
@@ -120,7 +153,7 @@ export const runWithCache = (
       Effect.onExit((exit) =>
         Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
           ? Effect.void
-          : store(directory, before, caught()),
+          : settle(directory, before, outcome, exit),
       ),
     );
   });
