@@ -417,7 +417,8 @@ every `check` rule to the working tree, and a problem prints and exits as in `ch
 catalog never passes as nothing to check. Then it prints the source files that have no such
 mutant, a summary, and runs the added, changed and selected mutants exactly as
 [`catchwire run`](#catchwire-run) does, with the same copies, harnesses, verdict lines and run
-summary; it takes `run`'s `--jobs` and `--json`, and `--direct` narrows the selection. The command is in
+summary; it takes `run`'s `--jobs` and `--json`, and `--direct` narrows the selection and reuses the
+caught verdicts of earlier runs (see [The cache of `changed --direct`](#the-cache-of-changed---direct)). The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
 in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts) and
 [`path-selection.ts`](../packages/catchwire/src/path-selection.ts), and the git reads are in
@@ -491,6 +492,84 @@ $ echo $?
 When no source file gained code, no mutant was added or changed and no changed path selects a
 mutant, `changed` prints `no source file gained code since <base>, no mutant was added or changed,
 and no changed file selects a mutant, so there is nothing to check` and exits 0.
+
+### The cache of `changed --direct`
+
+A pull request is tested about six times, and each push reran the mutants the push before had
+already seen caught. `changed --direct` keeps each caught verdict in a cache and does not run the
+mutant again while its direct inputs are unchanged. `runWithCache` in
+[`cached-run.ts`](../packages/catchwire/src/cached-run.ts) holds the flow, `mutantKeys` in
+[`cache-key.ts`](../packages/catchwire/src/cache-key.ts) the key, and
+[`verdict-cache.ts`](../packages/catchwire/src/verdict-cache.ts) the files.
+
+```text
+$ catchwire changed --direct origin/main
+0 source files gained code since origin/main; 0 mutants added or changed, 3 selected by changed files
+mutants/math.toml:4: "add returns the sum": caught (assertion), from the cache
+mutants/math.toml:11: "sub returns the difference": caught (assertion)
+mutants/other.toml:4: "mul returns the product": caught (assertion), from the cache
+1 mutant tested in 0.4s, 2 from the cache: 3 caught
+```
+
+- Only `changed --direct` reads and writes the cache. `run` and `changed` without `--direct` never
+  touch it: a mutant that a select glob picks depends on files its key does not cover, and the
+  repo's full `catchwire run` stays a check that reuses nothing.
+- Only a caught verdict is stored. A mutant that survived, is empty or is broken runs again on the
+  next run, and so does every mutant of a run whose baseline failed.
+- A mutant from the cache runs neither its baseline nor its mutant, and when every selected mutant
+  comes from the cache, catchwire opens no copy and starts no harness. Its verdict line ends with
+  `, from the cache`, and the summary counts as tested only the mutants that ran, then how many came
+  from the cache, the way Turborepo prints `Cached: 2 cached, 3 total` and Nx marks a task
+  `[local cache]`. With `--json`, a mutant from the cache has `"cached": true` and `"ms": 0`, and the
+  summary of `changed --direct` adds `cached`; `mutants` and the outcome counts include the mutants
+  from the cache.
+- `--force` runs every selected mutant whatever the cache holds, and stores the caught verdicts it
+  finds, as StrykerJS's `--force` reruns every mutant in an incremental run and Turborepo's
+  `--force` ignores and overwrites its cache. `--force` without `--direct` is a usage error, exit
+  code 2: `catchwire: --force requires --direct`.
+
+The key is the SHA-256 of these direct inputs, together:
+
+| Input              | What enters the key                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the catalog        | its path                                                                                                                                             |
+| the mutant         | its decoded entry: `id`, every edit's `file`, `find` and `replace`, the catcher's `test`, `title`, `lines` and `harness`, and its `select`           |
+| the files it edits | the content of the file of each edit, `also` edits included                                                                                          |
+| the catcher's test | the content of the file, or of every file under the directory that `git ls-files --cached --others --exclude-standard` lists                         |
+| catchwire          | the version in `packages/catchwire/package.json`                                                                                                     |
+| `catchwire.toml`   | its content, so a harness command, a tests glob or a timeout that changes misses every mutant                                                        |
+| the lockfiles      | the content of `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` and `Cargo.lock` at the repo root, or that each is absent |
+
+The mutant enters the key decoded, not as TOML text, so `./src/add.ts` and `src/add.ts` give one
+key, and any change to what the mutant does gives another. The lockfiles stand for the versions of
+the test frameworks and harnesses a repo installs: vitest and `catchwire-command` through a
+JavaScript package manager, nextest's crates through cargo. A path that cannot be read enters the
+key as the reason, such as `NotFound`.
+
+catchwire reads the inputs from the working tree before it opens the copies, and reads them again
+after the run. It stores a verdict only when the mutant's key is the same both times, so an edit
+made while the run starts never files a verdict under the content it replaced. An interrupted run
+stores nothing.
+
+The key leaves out indirect inputs, the same class that `--direct` ignores when it selects: a
+helper module a test imports, a framework config such as `vitest.config.ts`, `tsconfig.json` or
+`bunfig.toml`, a lockfile below the repo root, and the runtime, such as the Bun or rustc
+version. A change to one of them can make a mutant survive while the cache still reports it caught;
+the repo's full `catchwire run` is what finds it. In catchwire's own repo the harness and the core are
+source files of the repo, so the catchwire version does not track them; catchwire's own
+[`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without `--direct`, so it never
+reads the cache.
+
+The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
+`XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run
+never writes the working tree, and checkouts of one repo, such as the ones shipyard opens for
+parallel runs, share one cache. Each key is one file, `<key>.json`, holding
+`{"outcome":"caught","reason":"assertion"}`. catchwire writes it to `<key>.json.<pid>.tmp` in the
+same directory and renames it into place, so two runs that store one key at once leave one whole
+entry. An entry that is missing, cannot be read or does not decode is a miss. When catchwire cannot
+write an entry, it prints `catchwire: cannot write the cache: <reason>` on stderr and keeps the
+exit code the run would have had. catchwire never prunes the directory; deleting it empties the
+cache.
 
 ## `catchwire diff`
 
@@ -908,13 +987,13 @@ object wrapped onto two or three lines here:
  "ms": 3311, "jobs": 4, "uncommitted": false}
 ```
 
-| `kind`      | When                                                                                                       | Keys                                                                                                                                                                |
-| ----------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`                                                                           |
-| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                                                                                   |
-| `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                                                                                          |
-| `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                                                                              |
-| `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted`; `changed` adds `gained`, `unmutated`, `changed`, `selected` |
+| `kind`      | When                                                                                                       | Keys                                                                                                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`, `cached`                                                                                                       |
+| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                                                                                                                         |
+| `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                                                                                                                                |
+| `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                                                                                                                    |
+| `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted`; `changed` adds `gained`, `unmutated`, `changed`, `selected`, and `changed --direct` adds `cached` |
 
 - `catalog`, `line`, `id` and `file` mean what they mean in `diff --json`: `line` is the line of
   the mutant's `id`, left out when catchwire cannot find it, and `file` is the file of the first
