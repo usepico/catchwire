@@ -69,7 +69,7 @@ describe("catchwire changed --direct selects existing mutants only by their own 
           stdout: lines(
             selectedSummary(1),
             'mutants/other.toml:2: "mul uses the helper": caught (assertion)',
-            "1 mutant tested in Xs: 1 caught",
+            "1 mutant tested in Xs, 0 from the cache: 1 caught",
           ),
           stderr: "",
         });
@@ -104,7 +104,11 @@ describe("catchwire changed --direct selects existing mutants only by their own 
         const result = yield* changedAfter(base, sum, ["--direct"]);
         expect(result).toStrictEqual({
           code: 0,
-          stdout: lines(selectedSummary(1), addCaught, "1 mutant tested in Xs: 1 caught"),
+          stdout: lines(
+            selectedSummary(1),
+            addCaught,
+            "1 mutant tested in Xs, 0 from the cache: 1 caught",
+          ),
           stderr: "",
         });
         const json = yield* changedAfter(base, sum, ["--direct", "--json"]);
@@ -123,7 +127,11 @@ describe("catchwire changed --direct selects existing mutants only by their own 
         );
         expect(result).toStrictEqual({
           code: 0,
-          stdout: lines(selectedSummary(1), subCaught, "1 mutant tested in Xs: 1 caught"),
+          stdout: lines(
+            selectedSummary(1),
+            subCaught,
+            "1 mutant tested in Xs, 0 from the cache: 1 caught",
+          ),
           stderr: "",
         });
       }),
@@ -148,7 +156,7 @@ describe("catchwire changed --direct selects existing mutants only by their own 
             stdout: lines(
               selectedSummary(1),
               'mutants/math.toml:2: "add is checked": survived (the harness reported no diagnostic)',
-              "1 mutant tested in Xs: 1 survived",
+              "1 mutant tested in Xs, 0 from the cache: 1 survived",
             ),
             stderr: "",
           });
@@ -170,7 +178,7 @@ describe("catchwire changed --direct selects existing mutants only by their own 
             addCaught,
             subCaught,
             mulCaught,
-            "3 mutants tested in Xs: 3 caught",
+            "3 mutants tested in Xs, 0 from the cache: 3 caught",
           ),
           stderr: "",
         });
@@ -196,7 +204,7 @@ describe("catchwire changed --direct selects existing mutants only by their own 
           stdout: lines(
             selectedSummary(0, 1),
             'mutants/math.toml:18: "add does not subtract": caught (assertion)',
-            "1 mutant tested in Xs: 1 caught",
+            "1 mutant tested in Xs, 0 from the cache: 1 caught",
           ),
           stderr: "",
         });
@@ -219,7 +227,11 @@ describe("catchwire changed --direct selects existing mutants only by their own 
         );
         expect(result).toStrictEqual({
           code: 0,
-          stdout: lines(selectedSummary(0, 1), subCaught, "1 mutant tested in Xs: 1 caught"),
+          stdout: lines(
+            selectedSummary(0, 1),
+            subCaught,
+            "1 mutant tested in Xs, 0 from the cache: 1 caught",
+          ),
           stderr: "",
         });
       }),

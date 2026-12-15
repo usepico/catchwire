@@ -20,6 +20,7 @@ export interface RunContext {
   readonly started: number;
   readonly dirty: boolean;
   readonly jobs: number;
+  readonly cache?: true;
   readonly changed?: {
     readonly gained: number;
     readonly unmutated: number;
@@ -73,18 +74,27 @@ const baselineFailureLines = ({
 const baselineSummary = (failures: number, dirty: boolean): string =>
   `${count(failures, "catcher")} ${failures === 1 ? "fails" : "fail"} on the unmutated source, so catchwire applied no mutant${dirtyNote(dirty)}`;
 
-const runSummary = (verdicts: ReadonlyArray<Verdict>, ms: number, dirty: boolean): string => {
+export const fromCache = (verdicts: ReadonlyArray<Verdict>): number =>
+  verdicts.filter((verdict) => verdict.kind === "caught" && verdict.cached).length;
+
+const runSummary = (
+  verdicts: ReadonlyArray<Verdict>,
+  ms: number,
+  dirty: boolean,
+  cache: boolean,
+): string => {
+  const cached = fromCache(verdicts);
   const counts = verdictKinds
     .map((kind) => ({ kind, n: verdicts.filter((verdict) => verdict.kind === kind).length }))
     .filter(({ n }) => n > 0)
     .map(({ kind, n }) => `${n} ${kind}`);
-  return `${count(verdicts.length, "mutant")} tested in ${duration(ms)}${counts.length === 0 ? "" : `: ${counts.join(", ")}`}${dirtyNote(dirty)}`;
+  return `${count(verdicts.length - cached, "mutant")} tested in ${duration(ms)}${cache ? `, ${cached} from the cache` : ""}${counts.length === 0 ? "" : `: ${counts.join(", ")}`}${dirtyNote(dirty)}`;
 };
 
 const printAll = (lines: ReadonlyArray<string>) =>
   Effect.forEach(lines, (line) => Console.log(line), { discard: true });
 
-export const humanReporter = ({ started, dirty }: RunContext): Reporter => ({
+export const humanReporter = ({ started, dirty, cache }: RunContext): Reporter => ({
   problems: printProblems,
   baselineFailures: (failures) =>
     Effect.andThen(
@@ -97,6 +107,7 @@ export const humanReporter = ({ started, dirty }: RunContext): Reporter => ({
       yield* printAll(
         unsolicited.map((extra) => `harness ${quoted(extra.harness)} ${unsolicitedText(extra)}`),
       );
-      yield* Console.log(runSummary(verdicts, (yield* Clock.currentTimeMillis) - started, dirty));
+      const ms = (yield* Clock.currentTimeMillis) - started;
+      yield* Console.log(runSummary(verdicts, ms, dirty, cache === true));
     }),
 });

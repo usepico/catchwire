@@ -116,7 +116,7 @@ catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "cou
 [[mutant]]
 id = "changed runs the mutants the changed files select"
 file = "packages/catchwire/src/changed-command.ts"
-find = "const keys = new Set([...addedKeys, ...selected.map(keyOf)]);"
+find = "const keys = new Set([...addedKeys, ...selected.map(plannedKey)]);"
 replace = "const keys = addedKeys;"
 catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs the mutants of a catalog whose select matches a changed file" }
 
@@ -130,7 +130,7 @@ catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "run
 [[mutant]]
 id = "a mutant that is added and selected counts once, as added"
 file = "packages/catchwire/src/changed-command.ts"
-find = "(planned) => !addedKeys.has(keyOf(planned)),"
+find = "(planned) => !addedKeys.has(plannedKey(planned)),"
 replace = "() => true,"
 catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a mutant that is added and selected once, as added" }
 
@@ -271,8 +271,8 @@ catcher = { test = "packages/catchwire/src/changed-direct.test.ts", title = "run
 [[mutant]]
 id = "under --direct, the added and changed mutants still run"
 file = "packages/catchwire/src/changed-command.ts"
-find = "const keys = new Set([...addedKeys, ...selected.map(keyOf)]);"
-replace = "const keys = new Set([...(direct ? [] : addedKeys), ...selected.map(keyOf)]);"
+find = "const keys = new Set([...addedKeys, ...selected.map(plannedKey)]);"
+replace = "const keys = new Set([...(direct ? [] : addedKeys), ...selected.map(plannedKey)]);"
 catcher = { test = "packages/catchwire/src/changed-direct.test.ts", title = "runs an added mutant under --direct, and no other" }
 
 [[mutant]]

@@ -139,8 +139,8 @@ catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire
 [[mutant]]
 id = "changed --json prints a summary when it runs no mutant"
 file = "packages/catchwire/src/changed-command.ts"
-find = "} else if (json) yield* reporter.finished([], []);"
-replace = "}"
+find = "else if (json) yield* reporter.finished([], []);"
+replace = "else {}"
 catcher = { test = "packages/catchwire/src/run-json.test.ts", title = "catchwire changed --json prints the source files with no mutant, then the run" }
 
 [[mutant]]

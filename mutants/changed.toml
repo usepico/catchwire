@@ -21,8 +21,8 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "lists a so
 [[mutant]]
 id = "changed runs the added and changed mutants"
 file = "packages/catchwire/src/changed-command.ts"
-find = "if (added.length + selected.length > 0) {"
-replace = "if (added.length + selected.length < 0) {"
+find = "else if (chosen.length > 0)"
+replace = "else if (chosen.length < 0)"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs the added mutant and those the changed file selects, and exits 0 when all are caught" }
 
 [[mutant]]

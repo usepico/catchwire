@@ -59,13 +59,17 @@ const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
 export interface Launch {
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly entry?: string;
 }
 
-export const startCatchwire = ({ cwd, env = {} }: Launch, args: ReadonlyArray<string>) =>
+export const startCatchwire = (
+  { cwd, env = {}, entry = main }: Launch,
+  args: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     return yield* spawner.spawn(
-      ChildProcess.make("bun", [main, ...args], {
+      ChildProcess.make("bun", [entry, ...args], {
         cwd,
         env,
         extendEnv: true,
