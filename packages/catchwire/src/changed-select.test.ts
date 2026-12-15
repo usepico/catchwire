@@ -447,19 +447,82 @@ catcher = { test = "checks", harness = "fake" }
       }),
     );
 
-    it.effect("runs only the mutant whose file changed under --direct", () =>
+    it.effect("selects no existing mutant through a mutant's own select under --direct", () =>
       Effect.gen(function* () {
+        const tree = { ...base, "mutants/math.toml": math("", 'select = ["src/helper.ts"]\n') };
+        const helper = (root: string) =>
+          commitTree(root, { "src/helper.ts": "export const helper = 1; // one\n" });
+        const wide = yield* changedAfter(tree, helper);
+        expect(wide).toStrictEqual({
+          code: 0,
+          stdout: lines(selectedSummary(1), subCaught, "1 mutant tested in Xs: 1 caught"),
+          stderr: "",
+        });
+        const direct = yield* changedAfter(tree, helper, ["--direct"]);
+        expect(direct).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("runs a mutant whose also file changed under --direct", () =>
+      Effect.gen(function* () {
+        const shared = mutant("mul uses the helper", {
+          file: "lib/mul.ts",
+          find: "a * b",
+          replace: "a / b",
+          test: "checks/mul.txt",
+          more: '\n[[mutant.also]]\nfile = "src/helper.ts"\nfind = "1"\nreplace = "2"\n',
+        });
         const result = yield* changedAfter(
-          base,
-          (root) =>
-            commitTree(root, { "src/add.ts": "export const add = (a, b) => a + b; // sum\n" }),
+          { ...base, "mutants/other.toml": shared },
+          (root) => commitTree(root, { "src/helper.ts": "export const helper = 1; // one\n" }),
           ["--direct"],
         );
+        expect(result).toStrictEqual({
+          code: 0,
+          stdout: lines(
+            selectedSummary(1),
+            'mutants/other.toml:2: "mul uses the helper": caught (assertion)',
+            "1 mutant tested in Xs: 1 caught",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("lists a source file that gained code with no mutant under --direct", () =>
+      Effect.gen(function* () {
+        const result = yield* changedAfter(
+          { ...base, "catchwire.toml": config('\n[changed]\nsource = ["src/**/*.ts"]\n') },
+          (root) =>
+            commitTree(root, {
+              "src/helper.ts": "export const helper = 1;\nexport const two = 2;\n",
+            }),
+          ["--direct"],
+        );
+        expect(result).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            "src/helper.ts: gained code, and no added or changed mutant names it as its file",
+            "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("runs only the mutant whose file changed under --direct, and counts it", () =>
+      Effect.gen(function* () {
+        const sum = (root: string) =>
+          commitTree(root, { "src/add.ts": "export const add = (a, b) => a + b; // sum\n" });
+        const result = yield* changedAfter(base, sum, ["--direct"]);
         expect(result).toStrictEqual({
           code: 0,
           stdout: lines(selectedSummary(1), addCaught, "1 mutant tested in Xs: 1 caught"),
           stderr: "",
         });
+        const json = yield* changedAfter(base, sum, ["--direct", "--json"]);
+        const summary = yield* decodeSummary(json.stdout.trim().split("\n").at(-1));
+        expect({ code: json.code, ...summary }).toStrictEqual({ code: 0, changed: 0, selected: 1 });
       }),
     );
 

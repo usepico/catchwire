@@ -274,3 +274,31 @@ file = "packages/catchwire/src/changed-command.ts"
 find = "const keys = new Set([...addedKeys, ...selected.map(keyOf)]);"
 replace = "const keys = new Set([...(direct ? [] : addedKeys), ...selected.map(keyOf)]);"
 catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs an added mutant under --direct, and no other" }
+
+[[mutant]]
+id = "under --direct, a mutant's own select selects no mutant"
+file = "packages/catchwire/src/path-selection.ts"
+find = "direct ? () => false : "
+replace = "direct ? selectRule(mutant.select) : "
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "selects no existing mutant through a mutant's own select under --direct" }
+
+[[mutant]]
+id = "under --direct, a changed file that an also edit of a mutant edits selects it"
+file = "packages/catchwire/src/path-selection.ts"
+find = "mutant.edits.map(({ file }) => file)"
+replace = "(direct ? mutant.edits.slice(0, 1) : mutant.edits).map(({ file }) => file)"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs a mutant whose also file changed under --direct" }
+
+[[mutant]]
+id = "under --direct, changed still lists a source file that gained code with no mutant"
+file = "packages/catchwire/src/changed-command.ts"
+find = "gained.map(({ to }) => to),"
+replace = "(direct ? [] : gained).map(({ to }) => to),"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "lists a source file that gained code with no mutant under --direct" }
+
+[[mutant]]
+id = "under --direct, the changed --json summary counts the selected mutants"
+file = "packages/catchwire/src/changed-command.ts"
+find = "selected: selected.length,"
+replace = "selected: direct && json ? 0 : selected.length,"
+catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "runs only the mutant whose file changed under --direct, and counts it" }
