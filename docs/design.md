@@ -516,6 +516,17 @@ mutants/other.toml:4: "mul returns the product": caught (assertion), from the ca
   repo's full `catchwire run` stays a check that reuses nothing.
 - Only a caught verdict is stored. A mutant that survived, is empty or is broken runs again on the
   next run, and so does every mutant of a run whose baseline failed.
+- A run stores its caught verdicts only when every failure in it is a mutant's own verdict. A run
+  whose harness writes a line that answers no request, or that fails in any other way, such as a
+  copy that does not close, stores nothing, so the next run with the same inputs fails the same way
+  instead of passing from the cache.
+- A run forgets what it contradicts. When a mutant that ran gets a verdict other than caught, or its
+  catcher fails on the unmutated source, catchwire removes the entry stored under the mutant's key.
+  A `--force` run that finds a survivor through an input the key leaves out therefore makes the next
+  run test that mutant again.
+- The key is the content, so restoring a catcher's test byte for byte restores its key: a mutant
+  that survived its weakened test and was caught by the original before comes from the cache again
+  once the original is back.
 - A mutant from the cache runs neither its baseline nor its mutant, and when every selected mutant
   comes from the cache, catchwire opens no copy and starts no harness. Its verdict line ends with
   `, from the cache`, and the summary counts as tested only the mutants that ran, then how many came
@@ -530,21 +541,26 @@ mutants/other.toml:4: "mul returns the product": caught (assertion), from the ca
 
 The key is the SHA-256 of these direct inputs, together:
 
-| Input              | What enters the key                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the catalog        | its path                                                                                                                                             |
-| the mutant         | its decoded entry: `id`, every edit's `file`, `find` and `replace`, the catcher's `test`, `title`, `lines` and `harness`, and its `select`           |
-| the files it edits | the content of the file of each edit, `also` edits included                                                                                          |
-| the catcher's test | the content of the file, or of every file under the directory that `git ls-files --cached --others --exclude-standard` lists                         |
-| catchwire          | the version in `packages/catchwire/package.json`                                                                                                     |
-| `catchwire.toml`   | its content, so a harness command, a tests glob or a timeout that changes misses every mutant                                                        |
-| the lockfiles      | the content of `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` and `Cargo.lock` at the repo root, or that each is absent |
+| Input              | What enters the key                                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the catalog        | its path                                                                                                                                                                      |
+| the mutant         | its decoded entry: `id`, every edit's `file`, `find` and `replace`, the catcher's `test`, `title`, `lines` and `harness`, and its `select`                                    |
+| the files it edits | the content of the file of each edit, `also` edits included                                                                                                                   |
+| the catcher's test | the content of the file, or the path and content of every file under the directory, as `treeDigests` in [`tree-digest.ts`](../packages/catchwire/src/tree-digest.ts) walks it |
+| catchwire          | the version in `packages/catchwire/package.json`                                                                                                                              |
+| `catchwire.toml`   | its content, so a harness command, a tests glob or a timeout that changes misses every mutant                                                                                 |
+| the lockfiles      | the content of `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` and `Cargo.lock` at the repo root, or that each is absent                          |
 
 The mutant enters the key decoded, not as TOML text, so `./src/add.ts` and `src/add.ts` give one
 key, and any change to what the mutant does gives another. The lockfiles stand for the versions of
 the test frameworks and harnesses a repo installs: vitest and `catchwire-command` through a
 JavaScript package manager, nextest's crates through cargo. A path that cannot be read enters the
 key as the reason, such as `NotFound`.
+
+A copy holds the whole working tree, so a catcher's directory enters the key as the copy sees it:
+files that git ignores count, and catchwire follows symbolic links to files and to directories,
+entering each file under its path below the catcher's directory. A link back to a directory the walk
+is already inside enters as `cycle`, and nothing is excluded by name, `node_modules` included.
 
 catchwire reads the inputs from the working tree before it opens the copies, and reads them again
 after the run. It stores a verdict only when the mutant's key is the same both times, so an edit
