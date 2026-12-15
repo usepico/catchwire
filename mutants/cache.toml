@@ -191,3 +191,10 @@ file = "packages/catchwire/src/json-report.ts"
 find = '...(verdict.kind === "caught" && verdict.cached ? { cached: true } : {}),'
 replace = ""
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "reports the mutants from the cache in --json" }
+
+[[mutant]]
+id = "a mutant from the cache names the harness of its catcher"
+file = "packages/catchwire/src/run-command.ts"
+find = "assigned(config, harnessSpecs(config), planned);"
+replace = 'planned.map((entry) => ({ ...entry, harness: "", timeoutMs: 0 }));'
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "reports the mutants from the cache in --json" }
