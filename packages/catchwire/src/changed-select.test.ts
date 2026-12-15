@@ -1,104 +1,26 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { catchwireIn, type Tree, writeTree } from "../test/example-repo.ts";
-import { fakeConfig, fakeHarness, scratchDirectory } from "../test/fake-harness.ts";
+import { catchwireIn, writeTree } from "../test/example-repo.ts";
+import { scratchDirectory } from "../test/fake-harness.ts";
 import { branchedRepo, changedIn, commitTree, git } from "../test/git-repo.ts";
 import { timeless } from "../test/observe.ts";
-
-const lines = (...all: ReadonlyArray<string>): string => [...all, ""].join("\n");
-
-const mutant = (
-  id: string,
-  {
-    file,
-    find,
-    replace,
-    test,
-    more = "",
-  }: Record<"file" | "find" | "replace" | "test", string> & {
-    readonly more?: string;
-  },
-): string => `[[mutant]]
-id = ${JSON.stringify(id)}
-file = ${JSON.stringify(file)}
-find = ${JSON.stringify(find)}
-replace = ${JSON.stringify(replace)}
-catcher = { test = ${JSON.stringify(test)}, title = "asserts" }
-${more}`;
-
-const add = (more = "") =>
-  mutant("add returns the sum", {
-    file: "src/add.ts",
-    find: "a + b",
-    replace: "a * b",
-    test: "src/add.test.ts",
-    more,
-  });
-const sub = (more = "") =>
-  mutant("sub returns the difference", {
-    file: "src/sub.ts",
-    find: "a - b",
-    replace: "a + b",
-    test: "src/sub.test.ts",
-    more,
-  });
-const mul = mutant("mul returns the product", {
-  file: "lib/mul.ts",
-  find: "a * b",
-  replace: "a + b",
-  test: "checks/mul.txt",
-});
-
-const config = (extra = "") =>
-  fakeConfig([], extra).replace(
-    'tests = ["checks/*.txt"]',
-    'tests = ["checks/*.txt", "src/*.test.ts"]',
-  );
-
-const math = (select: string, more = "") => `${select}\n\n${add()}\n${sub(more)}`;
-
-const base: Tree = {
-  "catchwire.toml": config(),
-  "harness.cjs": fakeHarness,
-  "bun.lock": "{}\n",
-  "src/add.ts": "export const add = (a, b) => a + b;\n",
-  "src/sub.ts": "export const sub = (a, b) => a - b;\n",
-  "src/helper.ts": "export const helper = 1;\n",
-  "src/README.md": "# math\n",
-  "lib/mul.ts": "export const mul = (a, b) => a * b;\n",
-  "docs/guide.md": "# guide\n",
-  "notes/todo.md": "# todo\n",
-  "src/add.test.ts": "src/add.ts contains a + b\n",
-  "src/sub.test.ts": "src/sub.ts contains a - b\n",
-  "checks/mul.txt": "lib/mul.ts contains a * b\n",
-  "mutants/math.toml": math('select = ["src/**"]'),
-  "mutants/other.toml": `select = ["lib/**"]\n\n${mul}`,
-};
-
-const addCaught = 'mutants/math.toml:4: "add returns the sum": caught (assertion)';
-const subCaught = 'mutants/math.toml:11: "sub returns the difference": caught (assertion)';
-const mulCaught = 'mutants/other.toml:4: "mul returns the product": caught (assertion)';
-
-const selectedSummary = (n: number, changed = 0) =>
-  `0 source files gained code since main; ${changed} ${changed === 1 ? "mutant" : "mutants"} added or changed, ${n} selected by changed files`;
-
-const nothing = lines(
-  "no source file gained code since main, no mutant was added or changed, and no changed file selects a mutant, so there is nothing to check",
-);
-
-const decodeSummary = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ changed: Schema.Int, selected: Schema.Int })),
-);
-
-const changedAfter = <E, R>(tree: Tree, change: (root: string) => Effect.Effect<unknown, E, R>) =>
-  Effect.gen(function* () {
-    const root = yield* branchedRepo(tree);
-    yield* change(root);
-    const result = yield* changedIn(root);
-    return { ...result, stdout: timeless(result.stdout) };
-  });
+import {
+  addCaught,
+  base,
+  changedAfter,
+  config,
+  decodeSummary,
+  diagnostic,
+  lines,
+  math,
+  mul,
+  mulCaught,
+  mutant,
+  nothing,
+  selectedSummary,
+  subCaught,
+} from "../test/select-repo.ts";
 
 describe("catchwire changed selects existing mutants by the changed paths", () => {
   it.layer(BunServices.layer)((it) => {
@@ -178,13 +100,6 @@ describe("catchwire changed selects existing mutants by the changed paths", () =
 
     it.effect("runs a diagnostic catcher's mutants when a file under its directory changes", () =>
       Effect.gen(function* () {
-        const diagnostic = `[[mutant]]
-id = "add is checked"
-file = "src/add.ts"
-find = "a + b"
-replace = "a - b"
-catcher = { test = "checks", harness = "fake" }
-`;
         const result = yield* changedAfter(
           {
             ...base,

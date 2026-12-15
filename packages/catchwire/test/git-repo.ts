@@ -49,8 +49,8 @@ export const commitTree = (root: string, tree: Tree) =>
     yield* git(root, "commit", "-qm", "change");
   });
 
-export const changedIn = (root: string, base = "main") =>
+export const changedIn = (root: string, base = "main", flags: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const tmp = yield* scratchDirectory;
-    return yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["changed", base]);
+    return yield* catchwireIn({ cwd: root, env: { TMPDIR: tmp } }, ["changed", ...flags, base]);
   });

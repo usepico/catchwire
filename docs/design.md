@@ -141,7 +141,8 @@ was neither added nor changed. Both lists are non-empty lists of select globs, r
 A mutant's `select` adds to its catalog's, and the `!` globs of either list apply to both. Most
 mutants of a catalog depend on the same files, so the catalog's list is the one a repo writes, and
 a mutant's own list is for the exception. `select` says when a mutant runs, not what it is: a
-change to it alone neither adds nor changes the mutant, in `changed` or in `diff`.
+change to it alone neither adds nor changes the mutant, in `changed` or in `diff`. `changed
+--direct` reads no `select`, while `check` still validates it.
 
 A catcher with a `title` names a test. A catcher without one is a diagnostic catcher: its `test` is
 a directory or a file, and a compiler's diagnostic must land in it (see
@@ -416,7 +417,7 @@ every `check` rule to the working tree, and a problem prints and exits as in `ch
 catalog never passes as nothing to check. Then it prints the source files that have no such
 mutant, a summary, and runs the added, changed and selected mutants exactly as
 [`catchwire run`](#catchwire-run) does, with the same copies, harnesses, verdict lines and run
-summary; it takes `run`'s `--jobs` and `--json`. The command is in
+summary; it takes `run`'s `--jobs` and `--json`, and `--direct` narrows the selection. The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
 in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts) and
 [`path-selection.ts`](../packages/catchwire/src/path-selection.ts), and the git reads are in
@@ -468,6 +469,14 @@ $ echo $?
   lists no such file itself; catchwire's own `catchwire.toml` lists `catchwire.toml`, since a
   changed harness command can change every verdict. A file that no glob takes in, such as a
   lockfile, selects nothing, and the repo's full `catchwire run` is what covers it.
+- With `--direct`, a changed path selects an existing mutant only when it is one of the files the
+  mutant's edits name or its catcher's `test` or a path under it, and no select glob of a mutant or
+  a catalog selects anything. `[select] always`, the added and changed mutants and the source files
+  that gained code count as without it, and the summary keeps its words, so `selected by changed
+  files` counts the direct selection. A repo whose catalogs select a whole package runs hundreds of
+  mutants on each pull request without it; with it, the pull request runs the mutants of the files
+  it touched, and a change that weakens the catcher of a mutant in another file shows in the repo's
+  full `catchwire run`.
 - The added and changed mutants and the selected ones are two disjoint sets: a mutant that is both
   counts once, as added or changed. The summary counts both, `1 mutant added or changed, 20
   selected by changed files`, and the run takes their union in catalog order.

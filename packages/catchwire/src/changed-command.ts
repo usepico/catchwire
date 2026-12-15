@@ -1,5 +1,6 @@
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -40,9 +41,10 @@ const changed = (options: {
   readonly base: string;
   readonly jobs: number;
   readonly json: boolean;
+  readonly direct: boolean;
 }) =>
   Effect.gen(function* () {
-    const { base, jobs, json } = options;
+    const { base, jobs, json, direct } = options;
     const started = yield* Clock.currentTimeMillis;
     const { config, lineOf } = yield* repoConfig;
     const change = yield* changeSince(base);
@@ -71,7 +73,7 @@ const changed = (options: {
     );
     const keyOf = ({ catalog, mutant }: Planned) => `${catalog}\0${mutant.id}`;
     const addedKeys = new Set(added.map(keyOf));
-    const selected = pathSelected(head, config.select?.always ?? [], change.paths).filter(
+    const selected = pathSelected(head, config.select?.always ?? [], change.paths, direct).filter(
       (planned) => !addedKeys.has(keyOf(planned)),
     );
     const counts: Counts = {
@@ -107,6 +109,12 @@ export const changedCommand = Command.make(
     ),
     jobs: jobsFlag,
     json: jsonFlag,
+    direct: Flag.Boolean("direct").pipe(
+      Flag.withDescription(
+        "Select existing mutants only by a changed file they edit or a change to their catcher's test, not by the select globs of catalogs and mutants; [select] always still selects every mutant.",
+      ),
+      Flag.withDefault(false),
+    ),
   },
   changed,
 ).pipe(
