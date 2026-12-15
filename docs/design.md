@@ -518,8 +518,8 @@ mutants/other.toml:4: "mul returns the product": caught (assertion), from the ca
   next run, and so does every mutant of a run whose baseline failed.
 - A run stores its caught verdicts only when every failure in it is a mutant's own verdict. A run
   whose harness writes a line that answers no request, or that fails in any other way, such as a
-  copy that does not close, stores nothing, so the next run with the same inputs fails the same way
-  instead of passing from the cache.
+  copy that does not close, stores nothing, even when a mutant of the run also survived, so the next
+  run with the same inputs fails the same way instead of passing from the cache.
 - A run forgets what it contradicts. When a mutant that ran gets a verdict other than caught, or its
   catcher fails on the unmutated source, catchwire removes the entry stored under the mutant's key.
   A `--force` run that finds a survivor through an input the key leaves out therefore makes the next
@@ -558,8 +558,10 @@ JavaScript package manager, nextest's crates through cargo. A path that cannot b
 key as the reason, such as `NotFound`.
 
 A copy holds the whole working tree, so a catcher's directory enters the key as the copy sees it:
-files that git ignores count, and catchwire follows symbolic links to files and to directories,
-entering each file under its path below the catcher's directory. A link back to a directory the walk
+files that git ignores count, and every directory enters under its path, empty ones included.
+catchwire follows symbolic links to files and to directories, entering each file under its path
+below the catcher's directory, and each link also enters as its target, such as `link ../fixtures`,
+so a dangling link that points somewhere else changes the key. A link back to a directory the walk
 is already inside enters as `cycle`, and nothing is excluded by name, `node_modules` included.
 
 catchwire reads the inputs from the working tree before it opens the copies, and reads them again
@@ -572,10 +574,12 @@ The key leaves out indirect inputs, the same class that `--direct` ignores when 
 helper module a test imports, a framework config such as `vitest.config.ts`, `tsconfig.json` or
 `bunfig.toml`, a lockfile below the repo root, and the runtime, such as the Bun or rustc
 version. A change to one of them can make a mutant survive while the cache still reports it caught;
-the repo's full `catchwire run` is what finds it. In catchwire's own repo the harness and the core are
-source files of the repo, so the catchwire version does not track them; catchwire's own
-[`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without `--direct`, so it never
-reads the cache.
+the repo's full `catchwire run` is what finds it. The same holds for two runs at once on the same
+direct inputs that get different verdicts, which only a flaky catcher or an indirect input changing
+mid-run can cause: the later store or removal of the key wins. In catchwire's own repo the harness
+and the core are source files of the repo, so the catchwire version does not track them;
+catchwire's own [`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without
+`--direct`, so it never reads the cache.
 
 The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
 `XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run
@@ -585,8 +589,19 @@ parallel runs, share one cache. Each key is one file, `<key>.json`, holding
 same directory and renames it into place, so two runs that store one key at once leave one whole
 entry. An entry that is missing, cannot be read or does not decode is a miss. When catchwire cannot
 write an entry, it prints `catchwire: cannot write the cache: <reason>` on stderr and keeps the
-exit code the run would have had. catchwire never prunes the directory; deleting it empties the
-cache.
+exit code the run would have had. When it cannot remove the entry of a verdict a run contradicts,
+it prints the entry's path, the way GNU `rm` prints `cannot remove 'x': Permission denied`, and
+says to delete it, since the next run would otherwise report that mutant caught from the cache:
+
+```text
+catchwire: cannot remove the cache entry "/home/dev/.cache/catchwire/3f2a….json": PermissionDenied: …
+catchwire: delete it, or later runs report its mutant caught from the cache
+```
+
+catchwire never prunes the directory; deleting it empties the cache. The cache goes where
+`XDG_CACHE_HOME` points, even inside a checkout, as in CI setups that set
+`XDG_CACHE_HOME=$PWD/.cache`; the entries then show in `git status` unless the repo ignores that
+directory.
 
 ## `catchwire diff`
 
