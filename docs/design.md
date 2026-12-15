@@ -548,8 +548,9 @@ key as the reason, such as `NotFound`.
 
 catchwire reads the inputs from the working tree before it opens the copies, and reads them again
 after the run. It stores a verdict only when the mutant's key is the same both times, so an edit
-made while the run starts never files a verdict under the content it replaced. An interrupted run
-stores nothing.
+made while the copies open, and still there when the run ends, never files a verdict under the
+content it replaced. An edit undone before the run ends goes unseen. An interrupted run stores
+nothing.
 
 The key leaves out indirect inputs, the same class that `--direct` ignores when it selects: a
 helper module a test imports, a framework config such as `vitest.config.ts`, `tsconfig.json` or

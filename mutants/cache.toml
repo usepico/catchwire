@@ -50,8 +50,8 @@ catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "runs
 [[mutant]]
 id = "the cache stores no verdict of a mutant whose inputs changed while the run started"
 file = "packages/catchwire/src/cached-run.ts"
-find = "key === undefined || key !== before.get(plannedKey(entry))"
-replace = "key === undefined"
+find = "key !== undefined && key === after.get(plannedKey(entry))"
+replace = "key !== undefined"
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "stores no verdict for a file the working tree changed while the run started" }
 
 [[mutant]]

@@ -74,10 +74,10 @@ const store = (
     yield* Effect.forEach(
       caught,
       ({ entry, reason }) => {
-        const key = after.get(plannedKey(entry));
-        return key === undefined || key !== before.get(plannedKey(entry))
-          ? Effect.void
-          : storeCaught(directory, key, reason);
+        const key = before.get(plannedKey(entry));
+        return key !== undefined && key === after.get(plannedKey(entry))
+          ? storeCaught(directory, key, reason)
+          : Effect.void;
       },
       { concurrency: 8, discard: true },
     );
