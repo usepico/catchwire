@@ -1,6 +1,6 @@
 {
   "name": "@usepico/catchwire",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Mutation testing that breaks each named behavior and checks that its test catches it.",
   "license": "MIT",
