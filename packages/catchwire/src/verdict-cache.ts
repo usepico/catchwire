@@ -1,9 +1,11 @@
 import { FailureReason } from "@usepico/catchwire-protocol";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { quoted } from "./problem.ts";
 
 const Entry = Schema.fromJsonString(
   Schema.Struct({ outcome: Schema.Literal("caught"), reason: FailureReason }),
@@ -46,5 +48,14 @@ export const storeCaught = (directory: string, key: string, reason: FailureReaso
 export const forgetVerdict = (directory: string, key: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    yield* fs.remove(yield* entryPath(directory, key), { force: true });
+    const entry = yield* entryPath(directory, key);
+    yield* fs
+      .remove(entry, { force: true })
+      .pipe(
+        Effect.catch((error) =>
+          Console.error(
+            `catchwire: cannot remove the cache entry ${quoted(entry)}: ${error.message}\ncatchwire: delete it, or later runs report its mutant caught from the cache`,
+          ),
+        ),
+      );
   });

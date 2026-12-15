@@ -20,6 +20,14 @@ export const fileDigest = (file: string) =>
     ),
   );
 
+const linkTarget = (link: string) =>
+  Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.readLink(link).pipe(
+      Effect.map((target) => `link ${target}`),
+      Effect.catch((error) => Effect.succeed(failed(error))),
+    ),
+  );
+
 const walk = (
   shown: string,
   ancestors: ReadonlySet<string>,
@@ -28,23 +36,30 @@ const walk = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const info = yield* permit.withPermit(Effect.result(fs.stat(shown)));
-    if (Result.isFailure(info)) return [[shown, failed(info.failure)]];
-    if (info.success.type === "File") return [[shown, yield* permit.withPermit(fileDigest(shown))]];
-    if (info.success.type !== "Directory") return [[shown, info.success.type]];
+    const own = yield* permit.withPermit(Effect.result(fs.lstat(shown)));
+    if (Result.isFailure(own)) return [[shown, failed(own.failure)]];
+    const link: Digests =
+      own.success.type === "SymbolicLink"
+        ? [[shown, yield* permit.withPermit(linkTarget(shown))]]
+        : [];
+    const info = link.length === 0 ? own : yield* permit.withPermit(Effect.result(fs.stat(shown)));
+    if (Result.isFailure(info)) return [...link, [shown, failed(info.failure)]];
+    if (info.success.type === "File")
+      return [...link, [shown, yield* permit.withPermit(fileDigest(shown))]];
+    if (info.success.type !== "Directory") return [...link, [shown, info.success.type]];
     const real = yield* permit.withPermit(
       fs.realPath(shown).pipe(Effect.orElseSucceed(() => shown)),
     );
-    if (ancestors.has(real)) return [[shown, "cycle"]];
+    if (ancestors.has(real)) return [...link, [shown, "cycle"]];
     const names = yield* permit.withPermit(Effect.result(fs.readDirectory(shown)));
-    if (Result.isFailure(names)) return [[shown, failed(names.failure)]];
+    if (Result.isFailure(names)) return [...link, [shown, failed(names.failure)]];
     const inside = new Set([...ancestors, real]);
     const nested = yield* Effect.forEach(
       names.success.toSorted(),
       (name) => walk(path.join(shown, name), inside, permit),
       { concurrency: "unbounded" },
     );
-    return nested.flat();
+    return [...link, [shown, "directory"], ...nested.flat()];
   });
 
 export const treeDigests = (paths: Iterable<string>) =>

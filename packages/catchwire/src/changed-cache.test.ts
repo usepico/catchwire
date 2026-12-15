@@ -1,6 +1,7 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import {
   allCached,
@@ -241,6 +242,75 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
           expect({ code: second.code, stdout: second.stdout }).toStrictEqual({
             code: 2,
             stdout: allTested,
+          });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "stores nothing from a run whose copy fails to close, even when a mutant survives",
+      () =>
+        Effect.gen(function* () {
+          const copy = `\n[copy]\nopen = ["sh", "-c", 'cp -R . "$TMPDIR/{name}-$$" && echo "$TMPDIR/{name}-$$"']\nclose = ["false"]\n`;
+          const repo = yield* cacheRepo({}, touched, copy);
+          yield* commitTree(repo.root, {
+            "harness.cjs": yield* harnessWith(
+              'if (title === "asserts" && run.test !== "src/sub.test.ts") {',
+            ),
+          });
+          const tested = {
+            code: 1,
+            stdout: lines(
+              selectedSummary(3),
+              addCaught,
+              subSurvived,
+              mulCaught,
+              summary(3, 0, "2 caught, 1 survived"),
+            ),
+          };
+          const first = yield* repo.changed();
+          expect({ code: first.code, stdout: first.stdout }).toStrictEqual(tested);
+          expect(first.stderr).toContain("could not close the copy");
+          expect(yield* repo.entries).toStrictEqual([]);
+          const second = yield* repo.changed();
+          expect({ code: second.code, stdout: second.stdout }).toStrictEqual(tested);
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "names the cached verdict it cannot forget, so a person can delete it",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const repo = yield* cacheRepo();
+          yield* repo.changed();
+          yield* commitTree(repo.root, {
+            "harness.cjs": yield* harnessWith(
+              'if (title === "asserts" && run.test !== "src/sub.test.ts") {',
+            ),
+          });
+          yield* fs.chmod(repo.cache, 0o500);
+          const forced = yield* repo
+            .changed(["--direct", "--force"])
+            .pipe(Effect.ensuring(Effect.orDie(fs.chmod(repo.cache, 0o700))));
+          expect(forced.code).toBe(1);
+          expect(forced.stdout).toContain(`${subSurvived}\n`);
+          const named = forced.stderr.match(
+            /^catchwire: cannot remove the cache entry "([^"]+)": .+\ncatchwire: delete it, or later runs report its mutant caught from the cache\n/u,
+          );
+          expect(named?.[1]).toMatch(new RegExp(`^${repo.cache}/[0-9a-f]{64}\\.json$`, "u"));
+          yield* fs.remove(named?.[1] ?? "");
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              selectedSummary(3),
+              cached(addCaught),
+              subSurvived,
+              cached(mulCaught),
+              summary(1, 2, "2 caught, 1 survived"),
+            ),
+            stderr: "",
           });
         }),
       timeoutForRepeatedRuns,

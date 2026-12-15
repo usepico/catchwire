@@ -136,8 +136,8 @@ catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "runs
 [[mutant]]
 id = "the cache key covers every file under a catcher's directory"
 file = "packages/catchwire/src/tree-digest.ts"
-find = "return nested.flat();"
-replace = 'return [[shown, "Directory"]];'
+find = 'return [...link, [shown, "directory"], ...nested.flat()];'
+replace = 'return [...link, [shown, "directory"]];'
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a file under its catcher's directory changes" }
 
 [[mutant]]
@@ -145,7 +145,7 @@ id = "the cache key follows symbolic links under a catcher's directory"
 file = "packages/catchwire/src/tree-digest.ts"
 find = "fs.stat(shown)"
 replace = "fs.lstat(shown)"
-catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when an ignored or linked file under its catcher's directory changes" }
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when an ignored, linked or empty entry under its catcher's directory changes" }
 
 [[mutant]]
 id = "the cache key covers the catcher's title"
@@ -206,8 +206,8 @@ catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "forg
 [[mutant]]
 id = "forgetting a verdict removes its cache entry"
 file = "packages/catchwire/src/verdict-cache.ts"
-find = "yield* fs.remove(yield* entryPath(directory, key), { force: true });"
-replace = ""
+find = ".remove(entry, { force: true })"
+replace = ".exists(entry)"
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "forgets a cached verdict once a run finds its mutant survives" }
 
 [[mutant]]
@@ -265,3 +265,31 @@ file = "packages/catchwire/src/run-command.ts"
 find = "assigned(config, harnessSpecs(config), planned);"
 replace = 'planned.map((entry) => ({ ...entry, harness: "", timeoutMs: 0 }));'
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "reports the mutants from the cache in --json" }
+
+[[mutant]]
+id = "the cache key holds every directory under a catcher's directory, empty ones included"
+file = "packages/catchwire/src/tree-digest.ts"
+find = '[shown, "directory"], ...nested.flat()'
+replace = "...nested.flat()"
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when an ignored, linked or empty entry under its catcher's directory changes" }
+
+[[mutant]]
+id = "the cache key holds the target of every symbolic link under a catcher's directory"
+file = "packages/catchwire/src/tree-digest.ts"
+find = "? [[shown, yield* permit.withPermit(linkTarget(shown))]]"
+replace = '? [[shown, "link"]]'
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when an ignored, linked or empty entry under its catcher's directory changes" }
+
+[[mutant]]
+id = "a run whose copy fails to close stores no verdict, even when a mutant survives"
+file = "packages/catchwire/src/repo-copy.ts"
+find = "return yield* Cause.hasFails(exit.cause)"
+replace = "return yield* false"
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "stores nothing from a run whose copy fails to close, even when a mutant survives" }
+
+[[mutant]]
+id = "the warning for a cache entry catchwire cannot remove names the entry"
+file = "packages/catchwire/src/verdict-cache.ts"
+find = "cannot remove the cache entry ${quoted(entry)}:"
+replace = "cannot remove the cache entry:"
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "names the cached verdict it cannot forget, so a person can delete it" }

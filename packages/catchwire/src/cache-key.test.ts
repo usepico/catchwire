@@ -134,9 +134,10 @@ describe("the cache key of catchwire changed --direct", () => {
     );
 
     it.effect(
-      "runs a mutant again when an ignored or linked file under its catcher's directory changes",
+      "runs a mutant again when an ignored, linked or empty entry under its catcher's directory changes",
       () =>
         Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
           const repo = yield* cacheRepo(
             {
               "diagnostics.txt": "none\n",
@@ -148,6 +149,7 @@ describe("the cache key of catchwire changed --direct", () => {
               "checks/data": { symlink: "../fixtures" },
               "checks/alias.md": { symlink: "../notes/linked.md" },
               "checks/loop": { symlink: "." },
+              "checks/ref": { symlink: "missing-a" },
             },
             { ...touched, "checks/extra.txt": "one\n" },
           );
@@ -165,6 +167,11 @@ describe("the cache key of catchwire changed --direct", () => {
           yield* commitTree(repo.root, { "fixtures/data.txt": "two\n" });
           expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
           yield* commitTree(repo.root, { "notes/linked.md": "two\n" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
+          yield* fs.makeDirectory(`${repo.root}/checks/empty`);
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
+          yield* fs.remove(`${repo.root}/checks/ref`);
+          yield* commitTree(repo.root, { "checks/ref": { symlink: "missing-b" } });
           expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
           expect((yield* repo.changed()).stdout).toContain(`${checkedCaught}, from the cache\n`);
           expect(yield* repo.status).toBe("");
