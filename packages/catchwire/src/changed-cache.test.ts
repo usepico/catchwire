@@ -207,15 +207,20 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
       "stores nothing from a run whose harness writes a line that answers no request",
       () =>
         Effect.gen(function* () {
-          const loud = mutant("mul is checked loudly", {
-            file: "lib/mul.ts",
-            find: "a * b",
-            replace: "a - b",
-            test: "checks/mul.txt",
-          }).replace('title = "asserts"', 'title = "extra line"');
-          const repo = yield* cacheRepo({
-            "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${loud}`,
-          });
+          const loudRepo = (title: string) =>
+            cacheRepo({
+              "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${mutant(
+                "mul is checked loudly",
+                { file: "lib/mul.ts", find: "a * b", replace: "a - b", test: "checks/mul.txt" },
+              ).replace('title = "asserts"', `title = "${title}"`)}`,
+            });
+          const quiet = yield* loudRepo("asserts");
+          expect((yield* quiet.changed()).code).toBe(0);
+          expect(yield* quiet.entries).toHaveLength(4);
+          const rerun = yield* quiet.changed();
+          expect(rerun.code).toBe(0);
+          expect(rerun.stdout.split("\n")).toContain(summary(0, 4, "4 caught"));
+          const repo = yield* loudRepo("extra line");
           const first = yield* repo.changed();
           expect(first.code).toBe(1);
           expect(first.stdout).toContain('harness "fake" wrote a line that answers no request');
@@ -376,7 +381,8 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
       () =>
         Effect.gen(function* () {
           const repo = yield* cacheRepo();
-          yield* repo.changed();
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allTested, stderr: "" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allCached, stderr: "" });
           const started = yield* repo.harnessStarts;
           expect(yield* repo.changed([], "run")).toStrictEqual({
             code: 0,
