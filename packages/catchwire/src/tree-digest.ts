@@ -12,13 +12,32 @@ export const sha256 = (data: Uint8Array | string): string =>
 
 const failed = (error: PlatformError.PlatformError) => error.reason._tag;
 
-export const fileDigest = (file: string) =>
+const contentDigest = (file: string, info: FileSystem.File.Info) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) =>
     fs.readFile(file).pipe(
-      Effect.map(sha256),
+      Effect.map((bytes) =>
+        (info.mode & 0o111) === 0 ? sha256(bytes) : `executable ${sha256(bytes)}`,
+      ),
       Effect.catch((error) => Effect.succeed(failed(error))),
     ),
   );
+
+export const fileDigest = (file: string) =>
+  Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.stat(file).pipe(
+      Effect.flatMap((info) =>
+        info.type === "File" ? contentDigest(file, info) : Effect.succeed(info.type),
+      ),
+      Effect.catch((error) => Effect.succeed(failed(error))),
+    ),
+  );
+
+export const resolvedPath = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    return path.relative(yield* fs.realPath("."), yield* fs.realPath(file));
+  }).pipe(Effect.catch((error) => Effect.succeed(failed(error))));
 
 const linkTarget = (link: string) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) =>
@@ -45,7 +64,7 @@ const walk = (
     const info = link.length === 0 ? own : yield* permit.withPermit(Effect.result(fs.stat(shown)));
     if (Result.isFailure(info)) return [...link, [shown, failed(info.failure)]];
     if (info.success.type === "File")
-      return [...link, [shown, yield* permit.withPermit(fileDigest(shown))]];
+      return [...link, [shown, yield* permit.withPermit(contentDigest(shown, info.success))]];
     if (info.success.type !== "Directory") return [...link, [shown, info.success.type]];
     const real = yield* permit.withPermit(
       fs.realPath(shown).pipe(Effect.orElseSucceed(() => shown)),

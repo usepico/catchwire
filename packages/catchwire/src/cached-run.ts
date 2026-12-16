@@ -88,6 +88,7 @@ const failsOnlyOnVerdicts = (outcome: Outcome, exit: Exit.Exit<unknown, unknown>
     ));
 
 const settle = (
+  always: ReadonlyArray<string>,
   directory: string,
   before: ReadonlyMap<string, string>,
   outcome: Outcome,
@@ -103,7 +104,10 @@ const settle = (
       { concurrency: 8, discard: true },
     );
     if (outcome.caught.length === 0 || !failsOnlyOnVerdicts(outcome, exit)) return;
-    const after = yield* mutantKeys(outcome.caught.map(({ entry }) => entry));
+    const after = yield* mutantKeys(
+      outcome.caught.map(({ entry }) => entry),
+      always,
+    );
     yield* Effect.forEach(
       outcome.caught,
       ({ entry, reason }) => {
@@ -126,7 +130,8 @@ export const runWithCache = (
 ) =>
   Effect.gen(function* () {
     const directory = yield* cacheDirectory;
-    const before = yield* mutantKeys(planned);
+    const always = config.select?.always ?? [];
+    const before = yield* mutantKeys(planned, always);
     const cached = new Map<string, FailureReason>();
     if (!options.force)
       yield* Effect.forEach(
@@ -153,7 +158,7 @@ export const runWithCache = (
       Effect.onExit((exit) =>
         Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
           ? Effect.void
-          : settle(directory, before, outcome, exit),
+          : settle(always, directory, before, outcome, exit),
       ),
     );
   });

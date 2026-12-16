@@ -2,7 +2,15 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { allCached, allTested, cached, cacheRepo, summary, touched } from "../test/cache-repo.ts";
+import {
+  allCached,
+  allTested,
+  cached,
+  cacheRepo,
+  summary,
+  textOf,
+  touched,
+} from "../test/cache-repo.ts";
 import { catchwireIn, writeTree } from "../test/example-repo.ts";
 import { commitTree, git } from "../test/git-repo.ts";
 import { timeless } from "../test/observe.ts";
@@ -38,6 +46,23 @@ const helped = mutant("mul uses the helper", {
 });
 
 const helpedCaught = 'mutants/other.toml:2: "mul uses the helper": caught (assertion)';
+
+const aliased = mutant("alias returns the sum", {
+  file: "src/alias.ts",
+  find: "a + b",
+  replace: "a * b",
+  test: "src/alias.test.ts",
+});
+
+const aliasTree = {
+  "impl/a.ts": "export const alias = (a, b) => a + b;\n",
+  "impl/b.ts": "export const alias = (a, b) => a + b;\n",
+  "src/alias.ts": { symlink: "../impl/a.ts" },
+  "src/alias.test.ts": "impl/a.ts contains a + b\n",
+  "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${aliased}`,
+};
+
+const aliasCaught = 'mutants/other.toml:11: "alias returns the sum": caught (assertion)';
 
 const otherVersion = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -175,6 +200,108 @@ describe("the cache key of catchwire changed --direct", () => {
           expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: tested, stderr: "" });
           expect((yield* repo.changed()).stdout).toContain(`${checkedCaught}, from the cache\n`);
           expect(yield* repo.status).toBe("");
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "runs a mutant again when a file it edits through a link is linked elsewhere",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const repo = yield* cacheRepo(aliasTree, {
+            ...touched,
+            "src/alias.test.ts": "impl/a.ts contains a + b\n# checked\n",
+          });
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              selectedSummary(4),
+              addCaught,
+              subCaught,
+              mulCaught,
+              aliasCaught,
+              summary(4, 0, "4 caught"),
+            ),
+            stderr: "",
+          });
+          yield* fs.remove(`${repo.root}/src/alias.ts`);
+          yield* commitTree(repo.root, { "src/alias.ts": { symlink: "../impl/b.ts" } });
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              selectedSummary(4),
+              cached(addCaught),
+              cached(subCaught),
+              cached(mulCaught),
+              'mutants/other.toml:11: "alias returns the sum": survived (every test passed)',
+              summary(1, 3, "3 caught, 1 survived"),
+            ),
+            stderr: "",
+          });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "runs a mutant again when its catcher's test or the file it edits becomes executable",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const repo = yield* cacheRepo();
+          yield* repo.changed();
+          yield* fs.chmod(`${repo.root}/src/add.test.ts`, 0o755);
+          yield* git(repo.root, "commit", "-qam", "executable test");
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              selectedSummary(3),
+              addCaught,
+              cached(subCaught),
+              cached(mulCaught),
+              summary(1, 2, "3 caught"),
+            ),
+            stderr: "",
+          });
+          yield* fs.chmod(`${repo.root}/lib/mul.ts`, 0o755);
+          yield* git(repo.root, "commit", "-qam", "executable source");
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              selectedSummary(3),
+              cached(addCaught),
+              cached(subCaught),
+              mulCaught,
+              summary(1, 2, "3 caught"),
+            ),
+            stderr: "",
+          });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "runs every mutant again when a file that [select] always takes in changes, appears or goes",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* cacheRepo(
+            { "setup/base.txt": "base\n" },
+            touched,
+            '\n[select]\nalways = ["harness.cjs", "setup/**"]\n',
+          );
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allTested, stderr: "" });
+          const harness = yield* textOf(`${repo.root}/harness.cjs`);
+          yield* commitTree(repo.root, { "harness.cjs": `${harness}// changed\n` });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allTested, stderr: "" });
+          yield* commitTree(repo.root, { "setup/env.txt": "one\n" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allTested, stderr: "" });
+          yield* git(repo.root, "rm", "-q", "setup/base.txt");
+          yield* git(repo.root, "commit", "-qm", "remove");
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allTested, stderr: "" });
+          expect(yield* repo.changed()).toStrictEqual({ code: 0, stdout: allCached, stderr: "" });
+          yield* writeTree(repo.root, { "setup/untracked.txt": "untracked\n" });
+          const dirty = (yield* repo.changed()).stdout.split("\n");
+          expect(dirty.slice(1, 4)).toStrictEqual(allTested.split("\n").slice(1, 4));
         }),
       timeoutForRepeatedRuns,
     );

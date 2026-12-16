@@ -4,7 +4,9 @@ import packageJson from "../package.json" with { type: "json" };
 import type { Mutant } from "./mutant.ts";
 import { configFile } from "./repo-config.ts";
 import type { Planned } from "./selection.ts";
-import { fileDigest, sha256, treeDigests } from "./tree-digest.ts";
+import { repoPaths } from "./git-change.ts";
+import { selectRule } from "./path-selection.ts";
+import { fileDigest, resolvedPath, sha256, treeDigests } from "./tree-digest.ts";
 
 const lockfiles = [
   "bun.lock",
@@ -21,6 +23,7 @@ const KeyMaterial = Schema.Struct({
   catchwire: Schema.String,
   config: Schema.String,
   lockfiles: Contents,
+  always: Contents,
   catalog: Schema.String,
   mutant: Schema.Struct({
     id: Schema.String,
@@ -35,7 +38,7 @@ const KeyMaterial = Schema.Struct({
     }),
     select: Schema.Array(Schema.String),
   }),
-  files: Contents,
+  files: Schema.Array(Schema.Tuple([Schema.String, Schema.String, Schema.String])),
   tests: Contents,
 });
 
@@ -57,14 +60,19 @@ const mutantMaterial = ({ id, edits, catcher, select }: Mutant) => ({
 const contentsOf = (paths: Iterable<string>, digests: ReadonlyMap<string, string>) =>
   [...new Set(paths)].toSorted().map((file) => [file, digests.get(file) ?? ""] as const);
 
-export const mutantKeys = (planned: ReadonlyArray<Planned>) =>
+export const mutantKeys = (planned: ReadonlyArray<Planned>, always: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const tests = yield* treeDigests(planned.map(({ mutant }) => mutant.catcher.test));
-    const paths = new Set([
-      configFile,
-      ...lockfiles,
-      ...planned.flatMap(({ mutant }) => mutant.edits.map(({ file }) => file)),
-    ]);
+    const edited = new Set(planned.flatMap(({ mutant }) => mutant.edits.map(({ file }) => file)));
+    const alwaysFiles = always.length === 0 ? [] : (yield* repoPaths).filter(selectRule(always));
+    const paths = new Set([configFile, ...lockfiles, ...edited, ...alwaysFiles]);
+    const resolved = new Map<string, string>(
+      yield* Effect.forEach(
+        edited,
+        (file) => Effect.map(resolvedPath(file), (real) => [file, real] as const),
+        { concurrency: 16 },
+      ),
+    );
     const digests = new Map(
       yield* Effect.forEach(
         paths,
@@ -76,6 +84,7 @@ export const mutantKeys = (planned: ReadonlyArray<Planned>) =>
       catchwire: packageJson.version,
       config: digests.get(configFile) ?? "",
       lockfiles: contentsOf(lockfiles, digests),
+      always: contentsOf(alwaysFiles, digests),
     };
     return new Map(
       planned.map((entry) => [
@@ -88,7 +97,7 @@ export const mutantKeys = (planned: ReadonlyArray<Planned>) =>
             files: contentsOf(
               entry.mutant.edits.map(({ file }) => file),
               digests,
-            ),
+            ).map(([file, content]) => [file, resolved.get(file) ?? "", content] as const),
             tests: tests.get(entry.mutant.catcher.test) ?? [],
           }),
         ),

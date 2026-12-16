@@ -110,13 +110,8 @@ catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a m
 [[mutant]]
 id = "the cache key covers the content of the files a mutant edits"
 file = "packages/catchwire/src/cache-key.ts"
-find = """
-            files: contentsOf(
-              entry.mutant.edits.map(({ file }) => file),
-              digests,
-            ),"""
-replace = """
-            files: [],"""
+find = '[file, resolved.get(file) ?? "", content] as const'
+replace = '[file, resolved.get(file) ?? "", ""] as const'
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when the file it edits changes" }
 
 [[mutant]]
@@ -293,3 +288,31 @@ file = "packages/catchwire/src/verdict-cache.ts"
 find = "cannot remove the cache entry ${quoted(entry)}:"
 replace = "cannot remove the cache entry:"
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "names the cached verdict it cannot forget, so a person can delete it" }
+
+[[mutant]]
+id = "the cache key holds the path a link resolves to for each file a mutant edits"
+file = "packages/catchwire/src/cache-key.ts"
+find = '[file, resolved.get(file) ?? "", content] as const'
+replace = '[file, "", content] as const'
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a file it edits through a link is linked elsewhere" }
+
+[[mutant]]
+id = "the cache key holds whether each file is executable"
+file = "packages/catchwire/src/tree-digest.ts"
+find = "(info.mode & 0o111) === 0 ? sha256(bytes)"
+replace = "true ? sha256(bytes)"
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when its catcher's test or the file it edits becomes executable" }
+
+[[mutant]]
+id = "the cache key holds the files that [select] always takes in"
+file = "packages/catchwire/src/cache-key.ts"
+find = "always: contentsOf(alwaysFiles, digests),"
+replace = "always: [],"
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs every mutant again when a file that [select] always takes in changes, appears or goes" }
+
+[[mutant]]
+id = "the cache key holds the untracked files that [select] always takes in"
+file = "packages/catchwire/src/git-change.ts"
+find = '"--cached", "--others", "--exclude-standard"'
+replace = '"--cached", "--exclude-standard"'
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs every mutant again when a file that [select] always takes in changes, appears or goes" }
