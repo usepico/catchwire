@@ -49,6 +49,9 @@ const assigned = (
   });
 };
 
+export const assignedIn = (config: RepoConfig, planned: ReturnType<typeof plannedMutants>) =>
+  assigned(config, harnessSpecs(config), planned);
+
 const runInCopy = (
   copy: string,
   config: RepoConfig,

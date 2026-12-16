@@ -1,4 +1,5 @@
 import type * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -198,6 +199,8 @@ export const withRepoCopies = <const S extends ReadonlyArray<number>, A, E, R>(
       if (last === undefined) return yield* exit;
       if (Exit.isSuccess(exit)) return yield* new CopyFailed({ message: last });
       yield* Console.error(`catchwire: ${last}`);
-      return yield* exit;
+      return yield* Cause.hasFails(exit.cause)
+        ? Exit.failCause(Cause.combine(exit.cause, Cause.fail(new CopyFailed({ message: last }))))
+        : exit;
     }),
   );

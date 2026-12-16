@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Assigned } from "./mutant-run.ts";
 import type { Problem } from "./problem.ts";
-import { type Reporter, type RunContext, unsolicitedText } from "./run-report.ts";
+import { fromCache, type Reporter, type RunContext, unsolicitedText } from "./run-report.ts";
 import { type Verdict, verdictDetail, verdictKinds } from "./verdict.ts";
 
 const header = { catchwire: Schema.Literal(1) };
@@ -30,6 +30,7 @@ const MutantLine = Schema.Struct({
   detail: Schema.String,
   output: Schema.optionalKey(Schema.Array(Schema.String)),
   ms: Schema.Finite,
+  cached: Schema.optionalKey(Schema.Literal(true)),
 });
 
 const BaselineLine = Schema.Struct({
@@ -69,6 +70,7 @@ const SummaryLine = Schema.Struct({
   ms: Schema.Finite,
   jobs: Schema.Int,
   uncommitted: Schema.Boolean,
+  cached: Schema.optionalKey(Schema.Int),
   gained: Schema.optionalKey(Schema.Int),
   unmutated: Schema.optionalKey(Schema.Int),
   changed: Schema.optionalKey(Schema.Int),
@@ -111,6 +113,7 @@ const mutantLine = (entry: Assigned, verdict: Verdict, ms: number): typeof Mutan
   detail: verdictDetail(verdict),
   ...(verdict.kind === "broken" && verdict.stderr.length > 0 ? { output: verdict.stderr } : {}),
   ms,
+  ...(verdict.kind === "caught" && verdict.cached ? { cached: true } : {}),
 });
 
 const problemLine = ({ file, line, mutant, message }: Problem): typeof ProblemLine.Type => ({
@@ -122,7 +125,7 @@ const problemLine = ({ file, line, mutant, message }: Problem): typeof ProblemLi
   message,
 });
 
-export const jsonReporter = ({ started, dirty, jobs, changed }: RunContext): Reporter => {
+export const jsonReporter = ({ started, dirty, jobs, cache, changed }: RunContext): Reporter => {
   const summary = (
     verdicts: ReadonlyArray<Verdict>,
     stops: { readonly failing?: number; readonly problems?: number },
@@ -143,6 +146,7 @@ export const jsonReporter = ({ started, dirty, jobs, changed }: RunContext): Rep
         ms: (yield* Clock.currentTimeMillis) - started,
         jobs,
         uncommitted: dirty,
+        ...(cache ? { cached: fromCache(verdicts) } : {}),
         ...changed,
       });
     });

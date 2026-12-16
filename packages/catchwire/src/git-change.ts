@@ -36,6 +36,11 @@ export interface Touched {
 const nul = (text: string): ReadonlyArray<string> =>
   text.split("\0").filter((field) => field !== "");
 
+export const repoPaths = Effect.map(
+  git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+  nul,
+);
+
 interface Difference extends Touched {
   readonly from: string;
   readonly deleted: boolean;

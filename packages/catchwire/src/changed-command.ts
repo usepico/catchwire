@@ -5,6 +5,8 @@ import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { plannedKey } from "./cache-key.ts";
+import { runWithCache } from "./cached-run.ts";
 import { addedMutants, codeRule, sourceRule, uncovered } from "./changed-rules.ts";
 import { addedLines, catalogsAt, changeSince } from "./git-change.ts";
 import { shownPath } from "./problem.ts";
@@ -14,7 +16,7 @@ import { checkRepo, ProblemsFound } from "./repo-check.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
 import { jobsFlag, jsonFlag, reporterOf, runMutants } from "./run-command.ts";
 import { RunFailed } from "./run-workers.ts";
-import type { Planned } from "./selection.ts";
+import { plannedMutants, UsageError } from "./selection.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -42,9 +44,11 @@ const changed = (options: {
   readonly jobs: number;
   readonly json: boolean;
   readonly direct: boolean;
+  readonly force: boolean;
 }) =>
   Effect.gen(function* () {
-    const { base, jobs, json, direct } = options;
+    const { base, jobs, json, direct, force } = options;
+    if (force && !direct) return yield* new UsageError({ message: "--force requires --direct" });
     const started = yield* Clock.currentTimeMillis;
     const { config, lineOf } = yield* repoConfig;
     const change = yield* changeSince(base);
@@ -71,10 +75,9 @@ const changed = (options: {
       gained.map(({ to }) => to),
       added,
     );
-    const keyOf = ({ catalog, mutant }: Planned) => `${catalog}\0${mutant.id}`;
-    const addedKeys = new Set(added.map(keyOf));
+    const addedKeys = new Set(added.map(plannedKey));
     const selected = pathSelected(head, config.select?.always ?? [], change.paths, direct).filter(
-      (planned) => !addedKeys.has(keyOf(planned)),
+      (planned) => !addedKeys.has(plannedKey(planned)),
     );
     const counts: Counts = {
       gained: gained.length,
@@ -82,22 +85,31 @@ const changed = (options: {
       changed: added.length,
       selected: selected.length,
     };
-    const reporter = reporterOf(json, { started, dirty, jobs, changed: counts });
+    const reporter = reporterOf(json, {
+      started,
+      dirty,
+      jobs,
+      changed: counts,
+      ...(direct ? { cache: true } : {}),
+    });
     if (json)
       for (const path of missing) yield* printJson({ catchwire: 1, kind: "unmutated", file: path });
     else {
       for (const path of missing) yield* Console.log(uncoveredLine(path));
       yield* Console.log(changedSummary(base, counts, dirty));
     }
-    if (added.length + selected.length > 0) {
-      const keys = new Set([...addedKeys, ...selected.map(keyOf)]);
+    const keys = new Set([...addedKeys, ...selected.map(plannedKey)]);
+    const chosen = plannedMutants(head).filter((planned) => keys.has(plannedKey(planned)));
+    if (chosen.length > 0 && direct)
+      yield* runWithCache(config, lineOf, chosen, { jobs, reporter, force });
+    else if (chosen.length > 0)
       yield* runMutants(config, lineOf, {
-        selects: (planned) => keys.has(keyOf(planned)),
+        selects: (planned) => keys.has(plannedKey(planned)),
         shard: Option.none(),
         jobs,
         reporter,
       });
-    } else if (json) yield* reporter.finished([], []);
+    else if (json) yield* reporter.finished([], []);
     if (missing.length > 0) return yield* new RunFailed();
   });
 
@@ -112,6 +124,12 @@ export const changedCommand = Command.make(
     direct: Flag.Boolean("direct").pipe(
       Flag.withDescription(
         "Select existing mutants only by a changed file they edit or a change to their catcher's test, not by the select globs of catalogs and mutants; [select] always still selects every mutant.",
+      ),
+      Flag.withDefault(false),
+    ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription(
+        "With --direct, run every selected mutant even when the cache holds its caught verdict, and store the new verdicts.",
       ),
       Flag.withDefault(false),
     ),

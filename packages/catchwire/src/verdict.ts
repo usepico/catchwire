@@ -4,7 +4,7 @@ import type { RunResult } from "./harness-process.ts";
 import type { Catcher } from "./mutant.ts";
 
 export type Verdict =
-  | { readonly kind: "caught"; readonly reason: FailureReason }
+  | { readonly kind: "caught"; readonly reason: FailureReason; readonly cached?: true }
   | { readonly kind: "survived"; readonly why: string }
   | { readonly kind: "empty"; readonly status: "skipped" | "not-found" }
   | { readonly kind: "broken"; readonly why: string; readonly stderr: ReadonlyArray<string> };
@@ -47,4 +47,4 @@ export const verdictDetail = (verdict: Verdict): string => {
 };
 
 export const verdictText = (verdict: Verdict): string =>
-  `${verdict.kind} (${verdictDetail(verdict)})`;
+  `${verdict.kind} (${verdictDetail(verdict)})${verdict.kind === "caught" && verdict.cached ? ", from the cache" : ""}`;
