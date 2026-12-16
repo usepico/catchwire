@@ -576,16 +576,20 @@ made while the copies open, and still there when the run ends, never files a ver
 content it replaced. An edit undone before the run ends goes unseen. An interrupted run stores
 nothing.
 
-The key leaves out indirect inputs, the same class that `--direct` ignores when it selects: a
-helper module a test imports, a framework config such as `vitest.config.ts`, `tsconfig.json` or
-`bunfig.toml`, a lockfile below the repo root, a harness script in the repo that `[select] always`
-does not take in, and the runtime, such as the Bun or rustc version. A change to one of them can make a mutant survive while the cache still reports it caught;
-the repo's full `catchwire run` is what finds it. The same holds for two runs at once on the same
-direct inputs that get different verdicts, which only a flaky catcher or an indirect input changing
-mid-run can cause: the later store or removal of the key wins. In catchwire's own repo the harness
-and the core are source files of the repo, so the catchwire version does not track them;
-catchwire's own [`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without
-`--direct`, so it never reads the cache.
+The key leaves out indirect inputs, the same class that `--direct` ignores when it selects: a helper
+module a test imports, a framework config such as `vitest.config.ts`, `tsconfig.json` or
+`bunfig.toml`, a lockfile below the repo root, a lockfile of another package manager, such as
+`uv.lock` or `go.sum`, a harness script in the repo that `[select] always` does not take in, and the
+runtime, such as the Bun or rustc version. A change to one of them can make a mutant survive while
+the cache still reports it caught; the repo's full `catchwire run` is what finds it. A repo whose
+verdicts depend on such a file, such as another package manager's lockfile, a framework config or a
+harness script in the repo, lists it in `[select] always`, which puts its content in the key and
+makes its change select every mutant. The full run also finds the case of two runs at once on the
+same direct inputs that get different verdicts, which only a flaky catcher or an indirect input
+changing mid-run can cause: the later store or removal of the key wins. In catchwire's own repo the
+harness and the core are source files of the repo, so the catchwire version does not track them;
+catchwire's own [`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without `--direct`,
+so it never reads the cache.
 
 The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
 `XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run
