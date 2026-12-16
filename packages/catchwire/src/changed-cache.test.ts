@@ -232,6 +232,37 @@ describe("catchwire changed --direct keeps caught verdicts in a cache", () => {
     );
 
     it.effect(
+      "stores nothing from a run where a harness's extra line breaks the next mutant",
+      () =>
+        Effect.gen(function* () {
+          const loud = mutant("mul is checked loudly", {
+            file: "lib/mul.ts",
+            find: "a * b",
+            replace: "a - b",
+            test: "checks/mul.txt",
+          }).replace('title = "asserts"', 'title = "extra line"');
+          const repo = yield* cacheRepo({
+            "mutants/other.toml": `select = ["lib/**"]\n\n${loud}\n${mul}`,
+          });
+          const first = yield* repo.changed(["--direct", "--jobs", "1"]);
+          expect({ code: first.code, stdout: first.stdout }).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              selectedSummary(4),
+              addCaught,
+              subCaught,
+              'mutants/other.toml:4: "mul is checked loudly": caught (assertion)',
+              'mutants/other.toml:11: "mul returns the product": broken (the harness wrote a line that answers no request: not json)',
+              summary(4, 0, "3 caught, 1 broken"),
+            ),
+          });
+          expect(yield* repo.entries).toStrictEqual([]);
+          expect(yield* repo.changed(["--direct", "--jobs", "1"])).toStrictEqual(first);
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
       "stores nothing from a run that fails after its mutants are caught",
       () =>
         Effect.gen(function* () {

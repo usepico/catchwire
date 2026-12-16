@@ -316,3 +316,17 @@ file = "packages/catchwire/src/git-change.ts"
 find = '"--cached", "--others", "--exclude-standard"'
 replace = '"--cached", "--exclude-standard"'
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs every mutant again when a file that [select] always takes in changes, appears or goes" }
+
+[[mutant]]
+id = "a run with a broken verdict stores nothing, since a harness that breaks the protocol can break the next reply"
+file = "packages/catchwire/src/cached-run.ts"
+find = "outcome.broken === 0 &&"
+replace = ""
+catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "stores nothing from a run where a harness's extra line breaks the next mutant" }
+
+[[mutant]]
+id = "the cache key holds the path a catcher's test resolves to"
+file = "packages/catchwire/src/cache-key.ts"
+find = 'testPath: resolved.get(entry.mutant.catcher.test) ?? "",'
+replace = 'testPath: "",'
+catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a link above its catcher's test points elsewhere" }

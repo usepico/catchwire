@@ -17,6 +17,7 @@ import { timeless } from "../test/observe.ts";
 import {
   add,
   addCaught,
+  config,
   lines,
   mul,
   mulCaught,
@@ -236,6 +237,46 @@ describe("the cache key of catchwire changed --direct", () => {
               cached(mulCaught),
               'mutants/other.toml:11: "alias returns the sum": survived (every test passed)',
               summary(1, 3, "3 caught, 1 survived"),
+            ),
+            stderr: "",
+          });
+        }),
+      timeoutForRepeatedRuns,
+    );
+
+    it.effect(
+      "runs a mutant again when a link above its catcher's test points elsewhere",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const suited = mutant("mul is checked by the suite", {
+            file: "lib/mul.ts",
+            find: "a * b",
+            replace: "a - b",
+            test: "suite/mul.txt",
+          });
+          const repo = yield* cacheRepo({
+            "catchwire.toml": config().replace(
+              '"src/*.test.ts"]',
+              '"src/*.test.ts", "suite/*.txt"]',
+            ),
+            "suites/a/mul.txt": "lib/mul.ts contains a * b\n",
+            "suites/b/mul.txt": "lib/mul.ts contains a * b\n",
+            suite: { symlink: "suites/a" },
+            "mutants/other.toml": `select = ["lib/**"]\n\n${mul}\n${suited}`,
+          });
+          expect((yield* repo.changed()).code).toBe(0);
+          yield* fs.remove(`${repo.root}/suite`);
+          yield* commitTree(repo.root, { suite: { symlink: "suites/b" } });
+          expect(yield* repo.changed()).toStrictEqual({
+            code: 0,
+            stdout: lines(
+              selectedSummary(4),
+              cached(addCaught),
+              cached(subCaught),
+              cached(mulCaught),
+              'mutants/other.toml:11: "mul is checked by the suite": caught (assertion)',
+              summary(1, 3, "4 caught"),
             ),
             stderr: "",
           });

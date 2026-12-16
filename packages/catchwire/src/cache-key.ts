@@ -39,6 +39,7 @@ const KeyMaterial = Schema.Struct({
     select: Schema.Array(Schema.String),
   }),
   files: Schema.Array(Schema.Tuple([Schema.String, Schema.String, Schema.String])),
+  testPath: Schema.String,
   tests: Contents,
 });
 
@@ -62,13 +63,14 @@ const contentsOf = (paths: Iterable<string>, digests: ReadonlyMap<string, string
 
 export const mutantKeys = (planned: ReadonlyArray<Planned>, always: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const tests = yield* treeDigests(planned.map(({ mutant }) => mutant.catcher.test));
+    const testPaths = planned.map(({ mutant }) => mutant.catcher.test);
+    const tests = yield* treeDigests(testPaths);
     const edited = new Set(planned.flatMap(({ mutant }) => mutant.edits.map(({ file }) => file)));
     const alwaysFiles = always.length === 0 ? [] : (yield* repoPaths).filter(selectRule(always));
     const paths = new Set([configFile, ...lockfiles, ...edited, ...alwaysFiles]);
     const resolved = new Map<string, string>(
       yield* Effect.forEach(
-        edited,
+        new Set([...edited, ...testPaths]),
         (file) => Effect.map(resolvedPath(file), (real) => [file, real] as const),
         { concurrency: 16 },
       ),
@@ -98,6 +100,7 @@ export const mutantKeys = (planned: ReadonlyArray<Planned>, always: ReadonlyArra
               entry.mutant.edits.map(({ file }) => file),
               digests,
             ).map(([file, content]) => [file, resolved.get(file) ?? "", content] as const),
+            testPath: resolved.get(entry.mutant.catcher.test) ?? "",
             tests: tests.get(entry.mutant.catcher.test) ?? [],
           }),
         ),

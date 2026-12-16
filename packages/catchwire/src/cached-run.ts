@@ -23,6 +23,7 @@ interface Caught {
 interface Outcome {
   readonly caught: Caught[];
   readonly failed: Assigned[];
+  broken: number;
   unsolicited: number;
 }
 
@@ -32,7 +33,7 @@ const withCached = (
   cached: ReadonlyMap<string, FailureReason>,
 ) => {
   const replayed: Verdict[] = [];
-  const outcome: Outcome = { caught: [], failed: [], unsolicited: 0 };
+  const outcome: Outcome = { caught: [], failed: [], broken: 0, unsolicited: 0 };
   let next = 0;
   const replayUntil = (stop: string | undefined) =>
     Effect.suspend(() => {
@@ -65,6 +66,7 @@ const withCached = (
         Effect.suspend(() => {
           if (verdict.kind === "caught") outcome.caught.push({ entry, reason: verdict.reason });
           else outcome.failed.push(entry);
+          if (verdict.kind === "broken") outcome.broken++;
           return reporter.mutant(entry, verdict, ms);
         }),
       ),
@@ -82,6 +84,7 @@ const withCached = (
 
 const failsOnlyOnVerdicts = (outcome: Outcome, exit: Exit.Exit<unknown, unknown>): boolean =>
   outcome.unsolicited === 0 &&
+  outcome.broken === 0 &&
   (Exit.isSuccess(exit) ||
     exit.cause.reasons.every(
       (reason) => Cause.isFailReason(reason) && reason.error instanceof RunFailed,
