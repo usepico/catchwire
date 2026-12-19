@@ -105,15 +105,15 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares w
 [[mutant]]
 id = "a renamed file is compared with its old path"
 file = "packages/catchwire/src/git-change.ts"
-find = 'from: status === "A" ? undefined : from'
-replace = 'from: status.startsWith("R") ? undefined : from'
+find = "found.push({ from: path, to, status, baseMode });"
+replace = "found.push({ from: to, to, status, baseMode });"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares a renamed source file with its old path" }
 
 [[mutant]]
 id = "a file the change added is new, with no text at the merge base"
 file = "packages/catchwire/src/git-change.ts"
-find = 'from: status === "A" ? undefined : from'
-replace = "from"
+find = 'const noBaseText = new Set(["000000", "160000"]);'
+replace = 'const noBaseText = new Set(["160000"]);'
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
 
 [[mutant]]
@@ -140,8 +140,8 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothin
 [[mutant]]
 id = "an ignore pattern quiets every line its match touches"
 file = "packages/catchwire/src/changed-rules.ts"
-find = 'match.replace(/[^\n]/gu, "\0")'
-replace = 'match.replace(/[^\n]/u, "\0")'
+find = "touched.add(line + offset)"
+replace = "touched.add(line)"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when an ignore pattern's match spans the lines a source file gained" }
 
 [[mutant]]
@@ -192,8 +192,8 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "prints the
 [[mutant]]
 id = "a zero-width match of an ignore pattern quiets the line it is on"
 file = "packages/catchwire/src/changed-rules.ts"
-find = 'match === "" ? "\0" :'
-replace = 'match === "" ? "" :'
+find = 'part !== "" || match === ""'
+replace = 'part !== ""'
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "quiets a line that a zero-width match of an ignore pattern starts on" }
 
 [[mutant]]
@@ -216,3 +216,31 @@ file = "catchwire.toml"
 find = '''\s*from\s*['"][^'"\n]*['"]'''
 replace = '''\s*from\s[^;]*;'''
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
+
+[[mutant]]
+id = "a source file that was a submodule at the merge base has no text there"
+file = "packages/catchwire/src/git-change.ts"
+find = 'const noBaseText = new Set(["000000", "160000"]);'
+replace = 'const noBaseText = new Set(["000000"]);'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "counts every code line of a source file that was a submodule at the base" }
+
+[[mutant]]
+id = "a symlink's text is the path it holds"
+file = "packages/catchwire/src/git-change.ts"
+find = '(yield* fs.lstat(to)).type === "SymbolicLink"'
+replace = "false"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares a symlink by the path it holds, not the file it points to" }
+
+[[mutant]]
+id = "a NUL byte in a source file is text, not an ignore match"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "const touched = new Set<number>();"
+replace = 'const touched = new Set<number>(text.split("\n").flatMap((line, index) => (line.includes("\0") ? [index + 1] : [])));'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "counts a code line that holds a NUL byte as code" }
+
+[[mutant]]
+id = "an ignore match quiets the line it starts on"
+file = "packages/catchwire/src/changed-rules.ts"
+find = 'line += text.slice(seen, index).split("\n").length - 1;'
+replace = "line += 0;"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }

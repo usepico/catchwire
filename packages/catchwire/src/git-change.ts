@@ -44,32 +44,28 @@ export const repoPaths = Effect.map(
 interface Difference extends Touched {
   readonly from: string;
   readonly status: string;
+  readonly baseMode: string;
 }
 
-const differences = (nameStatus: string): ReadonlyArray<Difference> => {
-  const fields = [...nul(nameStatus)];
+const differences = (raw: string): ReadonlyArray<Difference> => {
+  const fields = [...nul(raw)];
   const found: Difference[] = [];
   while (fields.length > 1) {
-    const [status = "", path = ""] = fields.splice(0, 2);
+    const [meta = "", path = ""] = fields.splice(0, 2);
+    const [baseMode = "", , , , status = ""] = meta.slice(1).split(" ");
     const to = status.startsWith("R") ? (fields.shift() ?? "") : path;
-    found.push({ from: path, to, status });
+    found.push({ from: path, to, status, baseMode });
   }
   return found;
 };
+
+const noBaseText = new Set(["000000", "160000"]);
 
 export const changeSince = (base: string, head?: string) =>
   Effect.gen(function* () {
     const since = (yield* git(["merge-base", base, head ?? "HEAD"])).trim();
     const tracked = differences(
-      yield* git([
-        "diff",
-        "-z",
-        "--name-status",
-        "-M",
-        since,
-        ...(head === undefined ? [] : [head]),
-        "--",
-      ]),
+      yield* git(["diff", "-z", "--raw", "-M", since, ...(head === undefined ? [] : [head]), "--"]),
     );
     const untracked =
       head === undefined
@@ -80,7 +76,10 @@ export const changeSince = (base: string, head?: string) =>
       files: [
         ...tracked
           .filter(({ status }) => status !== "D")
-          .map(({ status, from, to }) => ({ from: status === "A" ? undefined : from, to })),
+          .map(({ baseMode, from, to }) => ({
+            from: noBaseText.has(baseMode) ? undefined : from,
+            to,
+          })),
         ...untracked.map((to) => ({ from: undefined, to })),
       ],
       paths: [...new Set([...tracked.flatMap(({ from, to }) => [from, to]), ...untracked])],
@@ -99,7 +98,11 @@ export const versionsOf = (since: string, { from, to }: Touched) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const before = from === undefined ? "" : new TextDecoder().decode(yield* fileAt(since, from));
-    return { before, after: yield* fs.readFileString(to) };
+    const after =
+      (yield* fs.lstat(to)).type === "SymbolicLink"
+        ? yield* fs.readLink(to)
+        : yield* fs.readFileString(to);
+    return { before, after };
   });
 
 const catalogAt = (rev: string, path: string) =>

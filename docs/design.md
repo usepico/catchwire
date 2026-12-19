@@ -445,7 +445,9 @@ $ echo $?
   catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
   and `changed` checks only the added, changed and selected mutants.
 - A source file gained code when it ends with more code lines than it had at the merge base; a new
-  file, untracked ones included, starts from 0, so any code in it counts. A code line is a line that
+  file, untracked ones included, starts from 0, so any code in it counts, and so does a file that
+  was a submodule at the merge base. A symlink's text is the path it holds, as git stores it, so
+  pointing it elsewhere gains no code. A code line is a line that
   is not blank and that no match of an `ignore` pattern touches, and the rule is `codeRule` in
   [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts). A rewrite that leaves a file
   with as many code lines or fewer needs no new mutant. The existing mutants that name the file

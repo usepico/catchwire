@@ -22,12 +22,16 @@ export const sourceRule = ({ changed, catalogs, harness }: RepoConfig) => {
 };
 
 const touchedLines = (text: string, pattern: RegExp): ReadonlySet<number> => {
-  const marked = text.replace(pattern, (match) =>
-    match === "" ? "\0" : match.replace(/[^\n]/gu, "\0"),
-  );
-  return new Set(
-    marked.split("\n").flatMap((line, index) => (line.includes("\0") ? [index + 1] : [])),
-  );
+  const touched = new Set<number>();
+  let line = 1;
+  let seen = 0;
+  for (const { index, 0: match } of text.matchAll(pattern)) {
+    line += text.slice(seen, index).split("\n").length - 1;
+    seen = index;
+    for (const [offset, part] of match.split("\n").entries())
+      if (part !== "" || match === "") touched.add(line + offset);
+  }
+  return touched;
 };
 
 export const codeRule = ({ changed }: RepoConfig) => {
