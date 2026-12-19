@@ -40,6 +40,11 @@ const sumMutant = sourceMutant("add returns the sum", { find: "a + b", replace: 
 const namedMutant = sourceMutant("add is named add", { find: "add = ", replace: "plus = " });
 const subMutant = sourceMutant("sub returns the difference", { find: "a - b", replace: "a + b" });
 
+const tenLines = Array.from({ length: 10 }, (_, index) => `export const n${index} = ${index};`);
+const ten = lines(...tenLines);
+const reworded = (kept: number): string =>
+  lines("export const n0 = 100;", "export const n1 = 101;", ...tenLines.slice(2, kept));
+
 const base = {
   "catchwire.toml": changedConfig(),
   "harness.cjs": fakeHarness,
@@ -129,7 +134,7 @@ describe("catchwire changed", () => {
     it.effect("has nothing to check when a source file gains only ignored or blank lines", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
-        yield* commitTree(root, { "src/one.ts": `${oneSource}\n  // note\n` });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}// note\n  // more\n\n` });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
       }),
     );
@@ -243,6 +248,102 @@ describe("catchwire changed", () => {
         const root = yield* branchedRepo(base);
         yield* commitTree(root, { "src/one.ts": "export const one = 1;\n" });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect(
+      "has nothing to check when a rewrite leaves a source file with no more code lines than at the merge base",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo({ ...base, "src/same.ts": ten, "src/shrunk.ts": ten });
+          yield* commitTree(root, { "src/same.ts": reworded(10), "src/shrunk.ts": reworded(8) });
+          expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+        }),
+    );
+
+    it.effect(
+      "lists only the source file that ends with more code lines than at the merge base",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* branchedRepo({ ...base, "src/grown.ts": ten, "src/same.ts": ten });
+          yield* commitTree(root, {
+            "src/grown.ts": `${reworded(10)}export const sum = (a: number, b: number) => a + b;\n`,
+            "src/same.ts": reworded(10),
+          });
+          expect(yield* changedIn(root)).toStrictEqual({
+            code: 1,
+            stdout: lines(
+              "src/grown.ts: gained code, and no added or changed mutant names it as its file",
+              "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
+            ),
+            stderr: "",
+          });
+        }),
+    );
+
+    it.effect("has nothing to check when a rewritten source file grows only by ignored lines", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo({
+          ...base,
+          "catchwire.toml": changedConfig("source = [\"src/**/*.ts\"]\nignore = ['^import ']"),
+          "src/ten.ts": ten,
+        });
+        yield* commitTree(root, {
+          "src/ten.ts": `import { a } from "./a.ts";\nimport { b } from "./b.ts";\n${reworded(10)}`,
+        });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("compares a symlink by the path it holds, not the file it points to", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo({
+          ...base,
+          "lib/ten.ts": ten,
+          "lib/eleven.ts": lines(...tenLines, "export const n10 = 10;"),
+          "src/link.ts": { symlink: "../lib/ten.ts" },
+        });
+        yield* git(root, "rm", "-q", "src/link.ts");
+        yield* commitTree(root, { "src/link.ts": { symlink: "../lib/eleven.ts" } });
+        expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
+      }),
+    );
+
+    it.effect("counts a code line that holds a NUL byte as code", () =>
+      Effect.gen(function* () {
+        const nul = "export const nul = '\0';\n";
+        const root = yield* branchedRepo({ ...base, "src/nul.ts": nul, "src/same.ts": nul });
+        yield* commitTree(root, {
+          "src/nul.ts": `${nul}${nul.replace("nul =", "again =")}`,
+          "src/same.ts": "export const nul = '\\0';\n",
+        });
+        expect(yield* changedIn(root)).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            "src/nul.ts: gained code, and no added or changed mutant names it as its file",
+            "1 source file gained code since main, 1 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
+          ),
+          stderr: "",
+        });
+      }),
+    );
+
+    it.effect("counts every code line of a source file that was a submodule at the base", () =>
+      Effect.gen(function* () {
+        const root = yield* branchedRepo(base);
+        const commit = (yield* git(root, "rev-parse", "HEAD")).trim();
+        yield* git(root, "update-index", "--add", "--cacheinfo", `160000,${commit},src/sub.ts`);
+        yield* git(root, "commit", "-qm", "submodule");
+        yield* git(root, "rm", "-q", "--cached", "src/sub.ts");
+        yield* commitTree(root, { "src/sub.ts": "export const sub = 1;\n" });
+        expect(yield* changedIn(root, "HEAD~1")).toStrictEqual({
+          code: 1,
+          stdout: lines(
+            "src/sub.ts: gained code, and no added or changed mutant names it as its file",
+            "1 source file gained code since HEAD~1, 1 with no added or changed mutant; 0 mutants added or changed, 0 selected by changed files",
+          ),
+          stderr: "",
+        });
       }),
     );
 

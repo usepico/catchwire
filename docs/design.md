@@ -440,12 +440,21 @@ $ echo $?
   after the branch point do not count. catchwire compares the base's tree with the working tree,
   the tree `run` tests: uncommitted changes and untracked files that git does not ignore count,
   and the summaries then end with a note that says so. A renamed file is compared with its old
-  path; an untracked file counts as new, so every line of it is added.
+  path, and an untracked file counts as new.
 - A file is source when one of the `[changed]` `source` globs matches it and no `exclude` glob, no
   catalog glob and no harness `tests` glob does. Without a `[changed]` table no file is source,
   and `changed` checks only the added, changed and selected mutants.
-- A source file gained code when one of its added lines is not blank and no match of an `ignore`
-  pattern touches it; a match of no characters touches the line it is on. catchwire matches each
+- A source file gained code when it ends with more code lines than it had at the merge base; a new
+  file, untracked ones included, starts from 0, so any code in it counts, and so does a file that
+  was a submodule at the merge base. A symlink's text is the path it holds, as git stores it, so
+  pointing it elsewhere gains no code. A code line is a line that
+  is not blank and that no match of an `ignore` pattern touches, and the rule is `codeRule` in
+  [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts). A rewrite that leaves a file
+  with as many code lines or fewer needs no new mutant. The existing mutants that name the file
+  still run, and the `check` rules that `changed` applies first fail a mutant whose `find` the
+  rewrite removed. Counting every added line instead demanded mutants for a pico pull request that
+  only deleted code, because git shows the lines rewritten around each deletion as added.
+- An `ignore` match of no characters touches the line it is on. catchwire matches each
   pattern against the file's whole text, so `^` is the start of any line and a match can span
   lines: `^\s*//` quiets a comment line, and `^\s*import[\s{][^;'"=(]*?['"][^'"\n]*['"]` every line
   of a static import, up to the line of its module name, so code after an import without a

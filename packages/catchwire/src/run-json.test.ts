@@ -265,7 +265,7 @@ catcher = { test = "checks/a.txt", harness = "fake", lines = ["pinned"] }
           "src/add.ts": "export const add = 1;\n",
         });
         yield* commitTree(root, {
-          "src/add.ts": "export const add = 2;\n",
+          "src/add.ts": "export const add = 1;\nexport const sub = 2;\n",
           "mutants/more.toml": fakeMutant("the value is not three", {
             title: "expect 1",
             replace: "3",

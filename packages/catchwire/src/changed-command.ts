@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import { plannedKey } from "./cache-key.ts";
 import { runWithCache } from "./cached-run.ts";
 import { addedMutants, codeRule, sourceRule, uncovered } from "./changed-rules.ts";
-import { addedLines, catalogsAt, changeSince } from "./git-change.ts";
+import { catalogsAt, changeSince, versionsOf } from "./git-change.ts";
 import { shownPath } from "./problem.ts";
 import { printJson } from "./json-report.ts";
 import { pathSelected } from "./path-selection.ts";
@@ -56,7 +56,7 @@ const changed = (options: {
     const gainsCode = codeRule(config);
     const gained = yield* Effect.filter(
       change.files.filter(({ to }) => isSource(to)),
-      (file) => Effect.map(addedLines(change.since, file), gainsCode),
+      (file) => Effect.map(versionsOf(change.since, file), gainsCode),
       { concurrency: 8 },
     );
     const dirty = yield* hasUncommittedChanges;
