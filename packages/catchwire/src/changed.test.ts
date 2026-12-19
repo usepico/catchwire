@@ -134,7 +134,7 @@ describe("catchwire changed", () => {
     it.effect("has nothing to check when a source file gains only ignored or blank lines", () =>
       Effect.gen(function* () {
         const root = yield* branchedRepo(base);
-        yield* commitTree(root, { "src/one.ts": `${oneSource}\n  // note\n` });
+        yield* commitTree(root, { "src/one.ts": `${oneSource}// note\n  // more\n\n` });
         expect(yield* changedIn(root)).toStrictEqual({ code: 0, stdout: nothing, stderr: "" });
       }),
     );
