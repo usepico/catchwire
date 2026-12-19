@@ -54,16 +54,16 @@ replace = "old.id === mutant.id"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "runs an existing mutant again when its replace changes, and no other" }
 
 [[mutant]]
-id = "a blank added line is not code"
+id = "a blank line is not code"
 file = "packages/catchwire/src/changed-rules.ts"
-find = '(lines[number - 1] ?? "").trim() !== "" &&'
+find = 'line.trim() !== "" &&'
 replace = ""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
 
 [[mutant]]
-id = "an added line an ignore pattern matches is not code"
+id = "a line an ignore pattern matches is not code"
 file = "packages/catchwire/src/changed-rules.ts"
-find = "!quiet.some((touched) => touched.has(number))"
+find = "!quiet.some((touched) => touched.has(index + 1))"
 replace = "true"
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file gains only ignored or blank lines" }
 
@@ -105,9 +105,16 @@ catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares w
 [[mutant]]
 id = "a renamed file is compared with its old path"
 file = "packages/catchwire/src/git-change.ts"
-find = ".map(({ from, to }) => ({ from, to }))"
-replace = ".map(({ from, to }) => ({ from: from === to ? from : undefined, to }))"
+find = 'from: status === "A" ? undefined : from'
+replace = 'from: status.startsWith("R") ? undefined : from'
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "compares a renamed source file with its old path" }
+
+[[mutant]]
+id = "a file the change added is new, with no text at the merge base"
+file = "packages/catchwire/src/git-change.ts"
+find = 'from: status === "A" ? undefined : from'
+replace = "from"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "with catchwire's own ignore patterns, quiets imports and comments but no code" }
 
 [[mutant]]
 id = "an untracked file is part of the change"
@@ -117,11 +124,18 @@ replace = ""
 catcher = { test = "packages/catchwire/src/changed.test.ts", title = "gives the same result for uncommitted changes, untracked files included, and says so" }
 
 [[mutant]]
-id = "only the lines the change added can gain code"
+id = "a source file gained code only when it ends with more code lines than at the merge base"
+file = "packages/catchwire/src/changed-rules.ts"
+find = "codeLines(after) > codeLines(before)"
+replace = "codeLines(after) >= codeLines(before)"
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a rewrite leaves a source file with no more code lines than at the merge base" }
+
+[[mutant]]
+id = "a changed source file is compared with its text at the merge base"
 file = "packages/catchwire/src/git-change.ts"
-find = "return { text, added: addedLineNumbers(patch) };"
-replace = 'return { text, added: text.split("\n").map((_, index) => index + 1) };'
-catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a source file only loses code" }
+find = 'new TextDecoder().decode(yield* fileAt(since, from))'
+replace = '""'
+catcher = { test = "packages/catchwire/src/changed.test.ts", title = "has nothing to check when a rewrite leaves a source file with no more code lines than at the merge base" }
 
 [[mutant]]
 id = "an ignore pattern quiets every line its match touches"

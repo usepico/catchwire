@@ -43,7 +43,7 @@ export const repoPaths = Effect.map(
 
 interface Difference extends Touched {
   readonly from: string;
-  readonly deleted: boolean;
+  readonly status: string;
 }
 
 const differences = (nameStatus: string): ReadonlyArray<Difference> => {
@@ -52,7 +52,7 @@ const differences = (nameStatus: string): ReadonlyArray<Difference> => {
   while (fields.length > 1) {
     const [status = "", path = ""] = fields.splice(0, 2);
     const to = status.startsWith("R") ? (fields.shift() ?? "") : path;
-    found.push({ from: path, to, deleted: status === "D" });
+    found.push({ from: path, to, status });
   }
   return found;
 };
@@ -78,41 +78,13 @@ export const changeSince = (base: string, head?: string) =>
     return {
       since,
       files: [
-        ...tracked.filter(({ deleted }) => !deleted).map(({ from, to }) => ({ from, to })),
+        ...tracked
+          .filter(({ status }) => status !== "D")
+          .map(({ status, from, to }) => ({ from: status === "A" ? undefined : from, to })),
         ...untracked.map((to) => ({ from: undefined, to })),
       ],
       paths: [...new Set([...tracked.flatMap(({ from, to }) => [from, to]), ...untracked])],
     };
-  });
-
-const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/u;
-
-const addedLineNumbers = (patch: string): ReadonlyArray<number> =>
-  patch.split("\n").flatMap((line) => {
-    const [, start, count = "1"] = hunk.exec(line) ?? [];
-    if (start === undefined) return [];
-    return Array.from({ length: Number(count) }, (_, index) => Number(start) + index);
-  });
-
-export const addedLines = (since: string, { from, to }: Touched) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const text = yield* fs.readFileString(to);
-    if (from === undefined) return { text, added: text.split("\n").map((_, index) => index + 1) };
-    const paths = from === to ? [to] : [from, to];
-    const patch = yield* git([
-      "diff",
-      "-U0",
-      "-M",
-      "--text",
-      "--no-color",
-      "--no-ext-diff",
-      "--no-textconv",
-      since,
-      "--",
-      ...paths,
-    ]);
-    return { text, added: addedLineNumbers(patch) };
   });
 
 export const commitOf = (rev: string) =>
@@ -122,6 +94,13 @@ export const commitOf = (rev: string) =>
 
 export const fileAt = (rev: string, path: string) =>
   gitWith(commandBytes, ["cat-file", "blob", `${rev}:${path}`]);
+
+export const versionsOf = (since: string, { from, to }: Touched) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const before = from === undefined ? "" : new TextDecoder().decode(yield* fileAt(since, from));
+    return { before, after: yield* fs.readFileString(to) };
+  });
 
 const catalogAt = (rev: string, path: string) =>
   Effect.map(fileAt(rev, path), (bytes) => {

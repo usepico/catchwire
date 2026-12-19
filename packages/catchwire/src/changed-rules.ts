@@ -32,14 +32,16 @@ const touchedLines = (text: string, pattern: RegExp): ReadonlySet<number> => {
 
 export const codeRule = ({ changed }: RepoConfig) => {
   const ignore = (changed?.ignore ?? []).map((pattern) => new RegExp(pattern, "gmu"));
-  return ({ text, added }: { readonly text: string; readonly added: ReadonlyArray<number> }) => {
-    const lines = text.split("\n");
+  const codeLines = (text: string): number => {
     const quiet = ignore.map((pattern) => touchedLines(text, pattern));
-    return added.some(
-      (number) =>
-        (lines[number - 1] ?? "").trim() !== "" && !quiet.some((touched) => touched.has(number)),
-    );
+    return text
+      .split("\n")
+      .filter(
+        (line, index) => line.trim() !== "" && !quiet.some((touched) => touched.has(index + 1)),
+      ).length;
   };
+  return ({ before, after }: { readonly before: string; readonly after: string }) =>
+    codeLines(after) > codeLines(before);
 };
 
 export const addedMutants = (
