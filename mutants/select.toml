@@ -96,7 +96,7 @@ catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "run
 id = "a deleted file is a changed path"
 file = "packages/catchwire/src/git-change.ts"
 find = "tracked.flatMap(({ from, to }) => [from, to])"
-replace = "tracked.filter(({ deleted }) => !deleted).flatMap(({ from, to }) => [from, to])"
+replace = 'tracked.filter(({ status }) => status !== "D").flatMap(({ from, to }) => [from, to])'
 catcher = { test = "packages/catchwire/src/changed-select.test.ts", title = "counts a deleted file and both paths of a renamed one" }
 
 [[mutant]]
