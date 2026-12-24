@@ -310,3 +310,5 @@ catcher = { test = "checks/a.txt", harness = "fake", lines = ["pinned"] }
     );
   });
 });
+
+// throwaway

@@ -64,4 +64,6 @@ export const uncovered = (
   gained: ReadonlyArray<string>,
   added: ReadonlyArray<Planned>,
 ): ReadonlyArray<string> =>
-  gained.filter((path) => added.some(({ mutant }) => mutant.edits[0].file === path));
+  gained.filter((path) => !added.some(({ mutant }) => mutant.edits[0].file === path));
+
+// throwaway

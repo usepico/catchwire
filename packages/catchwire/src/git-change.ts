@@ -120,3 +120,5 @@ export const catalogsAt = (rev: string, isCatalog: (path: string) => boolean) =>
       if (isCatalog(path)) catalogs.set(path, yield* catalogAt(rev, path));
     return catalogs;
   });
+
+// throwaway
