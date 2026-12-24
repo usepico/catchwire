@@ -1,0 +1,71 @@
+name: daily
+
+on:
+  schedule:
+    # 3:17 at night in Vancouver, all year.
+    - cron: "17 3 * * *"
+      timezone: America/Vancouver
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    # The names must differ from the pull request jobs: a run dispatched on a branch must not satisfy
+    # that branch's required checks.
+    name: daily ${{ matrix.suite }} (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, macos-latest]
+        suite: [checks, tests, mutants]
+        include:
+          - suite: checks
+            command: bun run --sequential --no-exit-on-error fmt:check lint typecheck
+          - suite: tests
+            command: bun run test:all
+          - suite: mutants
+            command: bun run catchwire run
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: ${{ matrix.suite != 'checks' }}
+      - run: ${{ matrix.command }}
+
+  report:
+    name: daily report
+    needs: suite
+    # A job that hits its timeout ends as cancelled, which failure() does not see.
+    if: ${{ !cancelled() && needs.suite.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: daily-report
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      LABEL: daily-failure
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          jobs=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[]
+            | select(.status == "completed" and .conclusion != "success")
+            | "- [\(.name)](\(.url)): \(.conclusion)"')
+          body="[Daily run $GITHUB_RUN_NUMBER]($RUN_URL) failed on \`$GITHUB_REF_NAME\` at $GITHUB_SHA:
+
+          $jobs"
+          gh label create "$LABEL" --force --color B60205 --description "The daily run failed"
+          issue=$(gh issue list --label "$LABEL" --state open --limit 1 --json number --jq '.[].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --label "$LABEL" --title "Daily tests failed on $(date +%F)" --body "$body"
+          fi
