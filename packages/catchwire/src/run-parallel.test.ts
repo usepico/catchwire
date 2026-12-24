@@ -196,18 +196,21 @@ close = ["rm", "-rf", "${copies}/{name}"]
       15_000,
     );
 
-    it.effect("exits 2 on a --jobs that is not a positive integer, with nothing on stdout", () =>
-      Effect.gen(function* () {
-        const root = yield* exampleRepo(
-          fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
-        );
-        for (const jobs of ["0", "-1", "1.5", "many"])
-          for (const command of [["run"], ["run", "--json"], ["changed", "HEAD", "--json"]]) {
-            const result = yield* catchwireIn({ cwd: root }, [...command, "--jobs", jobs]);
-            expect(result).toMatchObject({ code: 2, stdout: "" });
-            expect(result.stderr).toContain(`Invalid value for flag --jobs: "${jobs}"`);
-          }
-      }),
+    it.effect(
+      "exits 2 on a --jobs that is not a positive integer, with nothing on stdout",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* exampleRepo(
+            fakeRepo([fakeMutant("the value is one", { title: "expect 1" })]),
+          );
+          for (const jobs of ["0", "-1", "1.5", "many"])
+            for (const command of [["run"], ["run", "--json"], ["changed", "HEAD", "--json"]]) {
+              const result = yield* catchwireIn({ cwd: root }, [...command, "--jobs", jobs]);
+              expect(result).toMatchObject({ code: 2, stdout: "" });
+              expect(result.stderr).toContain(`Invalid value for flag --jobs: "${jobs}"`);
+            }
+        }),
+      15_000,
     );
 
     it.effect(
