@@ -100,16 +100,17 @@ directories, and assert its output and exit code. No mocks: `bun run lint` rejec
 `vi.spyOn`, and `toHaveBeenCalled*` in tests. Shared example repos and the process helper live in
 each package's `test/` directory.
 
-Shipyard runs the tests declared in `.shipyard/tests.toml`. `shipyard_plan {checkout}` previews
-what the committed HEAD selects. `shipyard_test {repo: "catchwire", head}` tests a pushed head;
-`wait` on the job it returns.
+GitHub Actions runs three jobs on every PR to `main`: `checks`, `tests` and `mutants`. Wait for them
+with `gh pr checks --watch`, and read a failure with `gh run view <run-id> --log-failed`. Reproduce
+the `mutants` job with `bun run catchwire changed --direct origin/main`. A daily run covers every
+test and mutant on Linux and macOS, and opens an issue when it fails.
 
 A PR that adds or changes a behavior adds a mutant for it to catchwire's own catalog
 (`mutants/*.toml`), and the test that pins the behavior catches it. `bun run catchwire changed
 origin/main` fails when a source file gained code and no added or changed mutant points at that
 file, and it runs every added or changed mutant and every mutant the changed files select.
-Shipyard runs `catchwire changed` against the PR's base on every PR head, so the PR body does not
-paste its output. Reviewers check that each new behavior has its own mutant.
+GitHub Actions runs it with `--direct` on every PR head, so the PR body does not paste its output.
+Reviewers check that each new behavior has its own mutant.
 
 ## Pull requests
 
