@@ -596,14 +596,16 @@ harness script in the repo, lists it in `[select] always`, which puts its conten
 makes its change select every mutant. The full run also finds the case of two runs at once on the
 same direct inputs that get different verdicts, which only a flaky catcher or an indirect input
 changing mid-run can cause: the later store or removal of the key wins. In catchwire's own repo the
-harness and the core are source files of the repo, so the catchwire version does not track them;
-catchwire's own [`.shipyard/tests.toml`](../.shipyard/tests.toml) runs `changed` without `--direct`,
-so it never reads the cache.
+harness and the core are source files of the repo, so the catchwire version does not track them.
+Its pull requests run `changed --direct` on a fresh GitHub Actions runner that restores no cache, so
+no stale verdict is there to read, and its daily `catchwire run` covers the mutants that `--direct`
+leaves out. A local run of that command passes `--force`, because the developer's cache may hold
+verdicts from an older core or harness.
 
 The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
 `XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run
-never writes the working tree, and checkouts of one repo, such as the ones shipyard opens for
-parallel runs, share one cache. Each key is one file, `<key>.json`, holding
+never writes the working tree, and checkouts of one repo, such as the worktrees of parallel
+branches, share one cache. Each key is one file, `<key>.json`, holding
 `{"outcome":"caught","reason":"assertion"}`. catchwire writes it to `<key>.json.<pid>.tmp` in the
 same directory and renames it into place, so two runs that store one key at once leave one whole
 entry. An entry that is missing, cannot be read or does not decode is a miss. When catchwire cannot
@@ -1077,19 +1079,19 @@ object wrapped onto two or three lines here:
 catchwire provides mechanism: `check`, `run`, `changed`, `diff`, the harnesses, and JSON output.
 Repo policy stays in the repo that adopts it. In pico, "every changed source file needs a mutant",
 the base and head output a PR body shows, and running in 4 shards stay in pico's `AGENTS.md` and
-shipyard config.
+test configuration.
 
 ## Plan
 
-| PR  | Lands                                                                                                                                                                 |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                                                 |
-| 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, catchwire's own catalog of the behaviors this PR adds, and shipyard's `mutate` command |
-| 3   | `catchwire changed <base>`, its `[changed]` table, and catalog entries for the behaviors of `check` and `changed`                                                     |
-| 4   | compile-diagnostic catchers                                                                                                                                           |
-| 5   | `--jobs`: parallel workers, each with its own copy and harnesses; `--json` results for `run` and `changed`                                                            |
-| 6   | the persistent vitest harness                                                                                                                                         |
-| 7   | `catchwire diff <base> [<head>]`: added, removed, renamed and changed mutants, as text or JSON                                                                        |
+| PR  | Lands                                                                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | the toolchain, lints, `AGENTS.md`, this design, and `catchwire check`                                                                    |
+| 2   | `catchwire run`, the protocol package, `harness-command` with a vitest preset, and catchwire's own catalog of the behaviors this PR adds |
+| 3   | `catchwire changed <base>`, its `[changed]` table, and catalog entries for the behaviors of `check` and `changed`                        |
+| 4   | compile-diagnostic catchers                                                                                                              |
+| 5   | `--jobs`: parallel workers, each with its own copy and harnesses; `--json` results for `run` and `changed`                               |
+| 6   | the persistent vitest harness                                                                                                            |
+| 7   | `catchwire diff <base> [<head>]`: added, removed, renamed and changed mutants, as text or JSON                                           |
 
 ## Toolchain
 
@@ -1108,10 +1110,14 @@ shipyard config.
   catchwire and the harness of the checkout it runs in. Its `typecheck` harness runs
   `catchwire-command tsc -- bun run typecheck` for the mutants whose catcher is the type check.
 
-[`.shipyard/tests.toml`](../.shipyard/tests.toml) declares these commands for shipyard, with
-`catchwire run` as its `mutate` command and `catchwire changed` as its `changed` command. Its pr
-and merge runs check `changed <base>` with the PR's merge base, and its ci run runs `mutate`, the
-whole catalog.
+GitHub Actions runs these commands. Every pull request to `main` runs
+[`pull-request.yml`](../.github/workflows/pull-request.yml) on Linux, as three jobs side by side:
+`checks` (`fmt:check`, `lint` and `typecheck`), `tests` (`test:all`) and `mutants`
+(`catchwire changed --direct origin/main`). `tests` runs every test, because the tests start the CLI
+as a process, so no import links a test to the source it covers. Once a day
+[`daily.yml`](../.github/workflows/daily.yml) runs the same checks and tests and the whole catalog,
+`catchwire run`, on `main`, on Linux and macOS. When one of its jobs does not pass, it opens an issue
+labeled `daily-failure`, or comments on the one that is still open.
 
 ## Distribution
 
