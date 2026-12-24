@@ -599,7 +599,8 @@ changing mid-run can cause: the later store or removal of the key wins. In catch
 harness and the core are source files of the repo, so the catchwire version does not track them.
 Its pull requests run `changed --direct` on a fresh GitHub Actions runner that restores no cache, so
 no stale verdict is there to read, and its daily `catchwire run` covers the mutants that `--direct`
-leaves out.
+leaves out. A local run of that command passes `--force`, because the developer's cache may hold
+verdicts from an older core or harness.
 
 The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
 `XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run

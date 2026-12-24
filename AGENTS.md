@@ -102,8 +102,8 @@ each package's `test/` directory.
 
 GitHub Actions runs three jobs on every PR to `main`: `checks`, `tests` and `mutants`. Wait for them
 with `gh pr checks --watch`, and read a failure with `gh run view <run-id> --log-failed`. Reproduce
-the `mutants` job with `bun run catchwire changed --direct origin/main`. A daily run covers every
-test and mutant on Linux and macOS, and opens an issue when it fails.
+the `mutants` job with `bun run catchwire changed --direct --force origin/main`. A daily run covers
+every test and mutant on Linux and macOS, and opens an issue when it fails.
 
 A PR that adds or changes a behavior adds a mutant for it to catchwire's own catalog
 (`mutants/*.toml`), and the test that pins the behavior catches it. `bun run catchwire changed
