@@ -47,4 +47,4 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           rust: true
-      - run: bun run catchwire changed --direct origin/main
+      - run: bun run catchwire changed --direct --jobs 4 origin/main
