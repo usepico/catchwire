@@ -12,21 +12,25 @@ export const sha256 = (data: Uint8Array | string): string =>
 
 const failed = (error: PlatformError.PlatformError) => error.reason._tag;
 
-const contentDigest = (file: string, info: FileSystem.File.Info) =>
+const contentDigest = (
+  file: string,
+  info: FileSystem.File.Info,
+  digestOf: (bytes: Uint8Array) => string = sha256,
+) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) =>
     fs.readFile(file).pipe(
       Effect.map((bytes) =>
-        (info.mode & 0o111) === 0 ? sha256(bytes) : `executable ${sha256(bytes)}`,
+        (info.mode & 0o111) === 0 ? digestOf(bytes) : `executable ${digestOf(bytes)}`,
       ),
       Effect.catch((error) => Effect.succeed(failed(error))),
     ),
   );
 
-export const fileDigest = (file: string) =>
+export const fileDigest = (file: string, digestOf?: (bytes: Uint8Array) => string) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) =>
     fs.stat(file).pipe(
       Effect.flatMap((info) =>
-        info.type === "File" ? contentDigest(file, info) : Effect.succeed(info.type),
+        info.type === "File" ? contentDigest(file, info, digestOf) : Effect.succeed(info.type),
       ),
       Effect.catch((error) => Effect.succeed(failed(error))),
     ),

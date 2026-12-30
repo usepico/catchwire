@@ -1,4 +1,5 @@
 select = [
+  "packages/catchwire/src/bun-lock.ts",
   "packages/catchwire/src/cache-key.ts",
   "packages/catchwire/src/cached-run.ts",
   "packages/catchwire/src/tree-digest.ts",
@@ -82,7 +83,7 @@ catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "runs
 [[mutant]]
 id = "the cache key covers the lockfiles"
 file = "packages/catchwire/src/cache-key.ts"
-find = "lockfiles: contentsOf(lockfiles, digests),"
+find = "lockfiles: contentsOf(lockfiles, lockDigests),"
 replace = "lockfiles: [],"
 catcher = { test = "packages/catchwire/src/changed-cache.test.ts", title = "runs every mutant again when catchwire.toml or a lockfile changes" }
 
@@ -299,8 +300,8 @@ catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a m
 [[mutant]]
 id = "the cache key holds whether each file is executable"
 file = "packages/catchwire/src/tree-digest.ts"
-find = "(info.mode & 0o111) === 0 ? sha256(bytes)"
-replace = "true ? sha256(bytes)"
+find = "(info.mode & 0o111) === 0 ? digestOf(bytes)"
+replace = "true ? digestOf(bytes)"
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when its catcher's test or the file it edits becomes executable" }
 
 [[mutant]]
@@ -330,3 +331,95 @@ file = "packages/catchwire/src/cache-key.ts"
 find = 'testPath: resolved.get(entry.mutant.catcher.test) ?? "",'
 replace = 'testPath: "",'
 catcher = { test = "packages/catchwire/src/cache-key.test.ts", title = "runs a mutant again when a link above its catcher's test points elsewhere" }
+
+[[mutant]]
+id = "the cache key leaves out the workspaces entry of bun.lock"
+file = "packages/catchwire/src/bun-lock.ts"
+find = """
+        field === "workspaces"
+          ? []"""
+replace = """
+        field === "never"
+          ? []"""
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keeps the cache when a workspace joins, is renamed, or leaves bun.lock" }
+
+[[mutant]]
+id = "the cache key leaves out the packages entries of bun.lock that resolve to a workspace"
+file = "packages/catchwire/src/bun-lock.ts"
+find = 'entry[0].startsWith(`${name}@workspace:`)'
+replace = 'false'
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keeps the cache when a workspace joins, is renamed, or leaves bun.lock" }
+
+[[mutant]]
+id = "the cache key keeps every external package entry of bun.lock"
+file = "packages/catchwire/src/bun-lock.ts"
+find = 'entry[0].startsWith(`${name}@workspace:`)'
+replace = 'true'
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "runs every mutant again when an external package in bun.lock changes" }
+
+[[mutant]]
+id = "the cache key keeps a bun.lock entry that only mentions @workspace: after its package name"
+file = "packages/catchwire/src/bun-lock.ts"
+find = 'entry[0].startsWith(`${name}@workspace:`)'
+replace = 'entry[0].includes("@workspace:")'
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "runs every mutant again when an external package in bun.lock changes" }
+
+[[mutant]]
+id = "the cache key holds every top-level field of bun.lock other than workspaces and packages"
+file = "packages/catchwire/src/bun-lock.ts"
+find = ': [[field, value]],'
+replace = ': [],'
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "runs every mutant again when a top-level field of bun.lock other than workspaces changes" }
+
+[[mutant]]
+id = "the cache key reduces bun.lock only for a lockfileVersion catchwire knows"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "!knownVersions.includes(lock.lockfileVersion)"
+replace = "false"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock of an unknown lockfileVersion whole" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when writing the parsed value back would change it"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "return JSON.stringify(value) === compact ? value : undefined;"
+replace = "return value;"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock with a duplicate key whole" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when a number loses precision"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "return JSON.stringify(value) === compact ? value : undefined;"
+replace = "return value;"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a number would not survive being written back" }
+
+[[mutant]]
+id = "the cache key reads a bun.lock with the trailing commas Bun writes"
+file = "packages/catchwire/src/bun-lock.ts"
+find = '(match) => (match === "," ? "" : match)'
+replace = "(match) => match"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keeps the cache when a workspace joins, is renamed, or leaves bun.lock" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when a workspaces entry is not an object"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "!Object.values(workspaces).every(isRecord)"
+replace = "false"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a workspaces entry is not an object" }
+
+[[mutant]]
+id = "the cache key marks the digest of a reduced bun.lock"
+file = "packages/catchwire/src/bun-lock.ts"
+find = '`without workspaces ${sha256(own)}`'
+replace = 'sha256(own)'
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "never mistakes a bun.lock for another file that holds what the workspace-free key would be" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock that does not parse by its whole text"
+file = "packages/catchwire/src/bun-lock.ts"
+find = """
+  } catch {
+    return undefined;"""
+replace = """
+  } catch {
+    return "";"""
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock that does not parse by its whole text" }

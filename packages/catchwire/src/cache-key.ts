@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { bunLockDigest } from "./bun-lock.ts";
 import packageJson from "../package.json" with { type: "json" };
 import type { Mutant } from "./mutant.ts";
 import { configFile } from "./repo-config.ts";
@@ -67,7 +68,7 @@ export const mutantKeys = (planned: ReadonlyArray<Planned>, always: ReadonlyArra
     const tests = yield* treeDigests(testPaths);
     const edited = new Set(planned.flatMap(({ mutant }) => mutant.edits.map(({ file }) => file)));
     const alwaysFiles = always.length === 0 ? [] : (yield* repoPaths).filter(selectRule(always));
-    const paths = new Set([configFile, ...lockfiles, ...edited, ...alwaysFiles]);
+    const paths = new Set([configFile, ...edited, ...alwaysFiles]);
     const resolved = new Map<string, string>(
       yield* Effect.forEach(
         new Set([...edited, ...testPaths]),
@@ -82,10 +83,21 @@ export const mutantKeys = (planned: ReadonlyArray<Planned>, always: ReadonlyArra
         { concurrency: 16 },
       ),
     );
+    const lockDigests = new Map(
+      yield* Effect.forEach(
+        lockfiles,
+        (file) =>
+          Effect.map(
+            fileDigest(file, file === "bun.lock" ? bunLockDigest : undefined),
+            (content) => [file, content] as const,
+          ),
+        { concurrency: 16 },
+      ),
+    );
     const shared = {
       catchwire: packageJson.version,
       config: digests.get(configFile) ?? "",
-      lockfiles: contentsOf(lockfiles, digests),
+      lockfiles: contentsOf(lockfiles, lockDigests),
       always: contentsOf(alwaysFiles, digests),
     };
     return new Map(
