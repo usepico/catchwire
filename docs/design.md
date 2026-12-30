@@ -601,13 +601,27 @@ The key is the SHA-256 of these direct inputs, together:
 | the catcher's test | the path in the repo it resolves to through symbolic links, and the content of the file and whether it is executable, or the path, content and executable bit of every file under the directory, as `treeDigests` in [`tree-digest.ts`](../packages/catchwire/src/tree-digest.ts) walks it |
 | catchwire          | the version in `packages/catchwire/package.json`                                                                                                                                                                                                                                           |
 | `catchwire.toml`   | its content, so a harness command, a tests glob or a timeout that changes misses every mutant                                                                                                                                                                                              |
-| the lockfiles      | the content of `bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` and `Cargo.lock` at the repo root, or that each is absent                                                                                                                                       |
+| the lockfiles      | the content of `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` and `Cargo.lock` at the repo root, or that each is absent, and `bun.lock` without its workspace entries, as below                                                                                           |
 | `[select] always`  | the path and content of every file its globs take in, among the files git tracks and the untracked files it does not ignore, the same files whose change selects every mutant                                                                                                              |
 
 The mutant enters the key decoded, not as TOML text, so `./src/add.ts` and `src/add.ts` give one
 key, and any change to what the mutant does gives another. The lockfiles stand for the versions of
 the test frameworks and harnesses a repo installs: vitest and `catchwire-command` through a
-JavaScript package manager, nextest's crates through cargo. A path that cannot be read enters the
+JavaScript package manager, nextest's crates through cargo.
+
+`bun.lock` also lists the repo's own workspace packages, so adding one changes the file and would
+miss every mutant, though no external package changed. What enters the key is
+[`bunLockDigest`](../packages/catchwire/src/bun-lock.ts): the file parsed, without its `workspaces`
+object and without the `packages` entries that name a workspace, such as
+`"@acme/x": ["@acme/x@workspace:plugins/x"]`, written back in the file's order. Every other
+top-level field stays, unknown ones included, and so does every `packages` key and entry that is
+not a workspace, so a version, an integrity hash, an added or removed external package, a nested
+key such as `"@acme/x/effect"`, `overrides`, `patchedDependencies` and `catalog` still miss. The
+digest carries a marker, so it never equals the digest of a whole file. When unsure, the key
+misses: `bun.lock` enters whole when it does not parse, has a `lockfileVersion` other than 1 or 2,
+has no `workspaces` object, has a `packages` entry that is not an array of one string naming its
+own workspace, or has a key twice, since Bun reads the first of two equal keys and a parser reads
+the last. A path that cannot be read enters the
 key as the reason, such as `NotFound`. A file enters with its executable bit, which git tracks, so a
 catcher script that loses it misses. An edit applies to the file its path resolves to, and a test runs
 where its path resolves to, so a link that points an edited path or a catcher's test at another
@@ -636,7 +650,17 @@ verdicts depend on such a file, such as another package manager's lockfile, a fr
 harness script in the repo, lists it in `[select] always`, which puts its content in the key and
 makes its change select every mutant. The full run also finds the case of two runs at once on the
 same direct inputs that get different verdicts, which only a flaky catcher or an indirect input
-changing mid-run can cause: the later store or removal of the key wins. In catchwire's own repo the
+changing mid-run can cause: the later store or removal of the key wins.
+
+The reduction of `bun.lock` leaves out one more indirect input: a workspace that drops or adds a
+dependency on an external package the lockfile already holds, changes a range that resolves to the
+same version, or is renamed or moved. The versions stay in the key, so no test can start to run
+another version of a package. With the isolated linker, a workspace that drops a dependency another
+workspace keeps can no longer resolve it, and the cache still reports its catchers' mutants caught
+while they would now fail on the unmutated source. The repo's own test run fails on that catcher,
+and its full `catchwire run` finds it.
+
+In catchwire's own repo the
 harness and the core are source files of the repo, so the catchwire version does not track them.
 Its pull requests run `changed --direct` on a fresh GitHub Actions runner that restores no cache, so
 no stale verdict is there to read, and its daily `catchwire run` covers the mutants that `--direct`
