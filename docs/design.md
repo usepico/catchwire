@@ -607,25 +607,28 @@ The key is the SHA-256 of these direct inputs, together:
 The mutant enters the key decoded, not as TOML text, so `./src/add.ts` and `src/add.ts` give one
 key, and any change to what the mutant does gives another. The lockfiles stand for the versions of
 the test frameworks and harnesses a repo installs: vitest and `catchwire-command` through a
-JavaScript package manager, nextest's crates through cargo.
+JavaScript package manager, nextest's crates through cargo. A path that cannot be read enters the
+key as the reason, such as `NotFound`. A file enters with its executable bit, which git tracks, so a
+catcher script that loses it misses. An edit applies to the file its path resolves to, and a test runs
+where its path resolves to, so a link that points an edited path or a catcher's test at another
+file with the same content misses too.
 
 `bun.lock` also lists the repo's own workspace packages, so adding one changes the file and would
 miss every mutant, though no external package changed. What enters the key is
 [`bunLockDigest`](../packages/catchwire/src/bun-lock.ts): the file parsed, without its `workspaces`
 object and without the `packages` entries that name a workspace, such as
 `"@acme/x": ["@acme/x@workspace:plugins/x"]`, written back in the file's order. Every other
-top-level field stays, unknown ones included, and so does every `packages` key and entry that is
-not a workspace, so a version, an integrity hash, an added or removed external package, a nested
-key such as `"@acme/x/effect"`, `overrides`, `patchedDependencies` and `catalog` still miss. The
-digest carries a marker, so it never equals the digest of a whole file. When unsure, the key
-misses: `bun.lock` enters whole when it does not parse, has a `lockfileVersion` other than 1 or 2,
-has no `workspaces` object, has a `packages` entry that is not an array of one string naming its
-own workspace, or has a key twice, since Bun reads the first of two equal keys and a parser reads
-the last. A path that cannot be read enters the
-key as the reason, such as `NotFound`. A file enters with its executable bit, which git tracks, so a
-catcher script that loses it misses. An edit applies to the file its path resolves to, and a test runs
-where its path resolves to, so a link that points an edited path or a catcher's test at another
-file with the same content misses too.
+top-level field stays, unknown ones included, and so does every `packages` key and every entry that
+is not a workspace, even one of an unknown shape. A version, an integrity hash, an added or removed
+external package, a nested key such as `"@acme/x/effect"`, `overrides`, `patchedDependencies` and
+`catalog` still miss. The digest carries a marker, so it never equals the digest of a whole file.
+
+When unsure, the key misses: `bun.lock` enters whole when it does not parse, has a `lockfileVersion`
+other than 1 or 2, when it has no `workspaces` object or one with a value that is not an object, and when it is
+not exactly what writing its parsed value back gives, apart from whitespace and trailing commas.
+The last check covers a comment, an unquoted or single-quoted key, `NaN`, a number that loses
+precision, a reordered numeric key and a key twice, which Bun reads as the first and `JSON.parse`
+as the last. Bun writes none of these, so a file with one is unusual and costs a miss.
 
 A copy holds the whole working tree, so a catcher's directory enters the key as the copy sees it:
 files that git ignores count, and every directory enters under its path, empty ones included.

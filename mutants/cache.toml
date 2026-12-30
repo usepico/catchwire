@@ -374,16 +374,44 @@ catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "run
 [[mutant]]
 id = "the cache key reduces bun.lock only for a lockfileVersion catchwire knows"
 file = "packages/catchwire/src/bun-lock.ts"
-find = 'if (!knownVersions.includes(parsed.success.lockfileVersion)) return undefined;'
-replace = ''
+find = "!knownVersions.includes(lock.lockfileVersion)"
+replace = "false"
 catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock of an unknown lockfileVersion whole" }
 
 [[mutant]]
-id = "the cache key holds a bun.lock with a duplicate key whole"
+id = "the cache key holds a bun.lock whole when writing the parsed value back would change it"
 file = "packages/catchwire/src/bun-lock.ts"
-find = 'if (written !== keyCount(parsed.success)) return undefined;'
-replace = ''
+find = "return JSON.stringify(value) === compact ? value : undefined;"
+replace = "return value;"
 catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock with a duplicate key whole" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when a number loses precision"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "return JSON.stringify(value) === compact ? value : undefined;"
+replace = "return value;"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a number would not survive being written back" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when a comment hides a duplicate key"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "return JSON.stringify(value) === compact ? value : undefined;"
+replace = "return value;"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a comment hides a duplicate key from a key count" }
+
+[[mutant]]
+id = "the cache key reads a bun.lock with the trailing commas Bun writes"
+file = "packages/catchwire/src/bun-lock.ts"
+find = '(match) => (match === "," ? "" : match)'
+replace = "(match) => match"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keeps the cache when a workspace joins, is renamed, or leaves bun.lock" }
+
+[[mutant]]
+id = "the cache key holds a bun.lock whole when a workspaces entry is not an object"
+file = "packages/catchwire/src/bun-lock.ts"
+find = "!Object.values(workspaces).every(isRecord)"
+replace = "false"
+catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a workspaces entry is not an object" }
 
 [[mutant]]
 id = "the cache key marks the digest of a reduced bun.lock"
@@ -395,8 +423,10 @@ catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "nev
 [[mutant]]
 id = "the cache key holds a bun.lock that does not parse by its whole text"
 file = "packages/catchwire/src/bun-lock.ts"
-find = "if (Result.isFailure(parsed) || !isEntries(parsed.success)) return undefined;"
+find = """
+  } catch {
+    return undefined;"""
 replace = """
-  if (Result.isFailure(parsed)) return "";
-  if (!isEntries(parsed.success)) return undefined;"""
+  } catch {
+    return "";"""
 catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock that does not parse by its whole text" }

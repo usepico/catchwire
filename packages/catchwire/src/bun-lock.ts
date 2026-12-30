@@ -1,26 +1,15 @@
-import * as Json5 from "effect/encoding/Json5";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import { sha256 } from "./tree-digest.ts";
 import { utf8Text } from "./utf8-text.ts";
 
 const knownVersions: ReadonlyArray<unknown> = [1, 2];
 
-const Entries = Schema.Record(Schema.String, Schema.Unknown);
-const isEntries = Schema.is(Entries);
-
 const packageName = /^(?:@[^/@]+\/)?[^/@]+$/;
-const quotedKeys = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
+const strings = String.raw`"(?:[^"\\]|\\[^]?)*(?:"|$)`;
+const trailingComma = new RegExp(`${strings}|(?<![[{,][ \\t\\r\\n]*),(?=[ \\t\\r\\n]*[}\\]])`, "g");
+const whitespace = new RegExp(`${strings}|[ \\t\\r\\n]+`, "g");
 
-const keyCount = (value: unknown): number =>
-  Array.isArray(value)
-    ? value.reduce((sum: number, item) => sum + keyCount(item), 0)
-    : isEntries(value)
-      ? Object.values(value).reduce(
-          (sum: number, item) => sum + keyCount(item),
-          Object.keys(value).length,
-        )
-      : 0;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isWorkspaceEntry = (name: string, entry: unknown) =>
   packageName.test(name) &&
@@ -29,16 +18,23 @@ const isWorkspaceEntry = (name: string, entry: unknown) =>
   typeof entry[0] === "string" &&
   entry[0].startsWith(`${name}@workspace:`);
 
+const losslessParse = (text: string): unknown => {
+  const strict = text.replace(trailingComma, (match) => (match === "," ? "" : match));
+  const value: unknown = JSON.parse(strict);
+  const compact = strict.replace(whitespace, (match) => (match[0] === '"' ? match : ""));
+  return JSON.stringify(value) === compact ? value : undefined;
+};
+
 const withoutWorkspaces = (lock: Record<string, unknown>): string | undefined => {
-  const { packages } = lock;
-  if (packages !== undefined && !isEntries(packages)) return undefined;
-  if (!isEntries(lock.workspaces)) return undefined;
+  const { packages, workspaces } = lock;
+  if (!isRecord(workspaces) || !Object.values(workspaces).every(isRecord)) return undefined;
+  if (packages !== undefined && !isRecord(packages)) return undefined;
   return JSON.stringify(
     Object.fromEntries(
       Object.entries(lock).flatMap(([field, value]) =>
         field === "workspaces"
           ? []
-          : field === "packages" && isEntries(value)
+          : field === "packages" && isRecord(value)
             ? [
                 [
                   field,
@@ -54,12 +50,14 @@ const withoutWorkspaces = (lock: Record<string, unknown>): string | undefined =>
 };
 
 const reduced = (text: string): string | undefined => {
-  const parsed = Json5.parse(text);
-  if (Result.isFailure(parsed) || !isEntries(parsed.success)) return undefined;
-  if (!knownVersions.includes(parsed.success.lockfileVersion)) return undefined;
-  const written = [...text.matchAll(quotedKeys)].filter((match) => match[1] !== undefined).length;
-  if (written !== keyCount(parsed.success)) return undefined;
-  return withoutWorkspaces(parsed.success);
+  let lock: unknown;
+  try {
+    lock = losslessParse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(lock) || !knownVersions.includes(lock.lockfileVersion)) return undefined;
+  return withoutWorkspaces(lock);
 };
 
 export const bunLockDigest = (bytes: Uint8Array): string => {

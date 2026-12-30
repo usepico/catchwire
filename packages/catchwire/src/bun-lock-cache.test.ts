@@ -148,13 +148,65 @@ describe("catchwire changed --direct keys bun.lock without its workspace entries
     );
 
     it.effect(
+      "keys a bun.lock whole when a comment hides a duplicate key from a key count",
+      () =>
+        Effect.gen(function* () {
+          const twice = (first: string) =>
+            `{/* " */"lockfileVersion":2,"configVersion":/* " */1,\n  "workspaces": {"": {"name": "acme"}},\n  "packages": {\n${first}  },\n  "packages": {\n${baseline}  },\n}\n`;
+          const repo = yield* lockRepo(twice(baseline));
+          yield* expectLockChanges(repo, [twice(external("ms", "2.1.4", "aaaa"))], allTested);
+        }),
+      timeoutForManyRuns,
+    );
+
+    it.effect(
       "keys a bun.lock with a duplicate key whole",
       () =>
         Effect.gen(function* () {
           const twice = (first: string) =>
-            `{\n  "lockfileVersion": 2,\n  "workspaces": {\n    "": {\n      "name": "acme",\n    },\n  },\n  "packages": {\n${first}  },\n  "packages": {\n${baseline}  },\n}\n`;
+            `{"lockfileVersion":2,"workspaces":{"":{}},"packages":{${first}},"packages":{${baseline}}}`;
           const repo = yield* lockRepo(twice(baseline));
           yield* expectLockChanges(repo, [twice(external("ms", "2.1.4", "aaaa"))], allTested);
+        }),
+      timeoutForManyRuns,
+    );
+
+    it.effect(
+      "keys a bun.lock whole when a number would not survive being written back",
+      () =>
+        Effect.gen(function* () {
+          const field = (value: string) => lock({ fields: `  "custom": ${value},\n` });
+          const repo = yield* lockRepo(field("9007199254740992"));
+          yield* expectLockChanges(repo, [field("9007199254740993")], allTested);
+          const inPackage = (digits: string) =>
+            lock({
+              packages: `    "ms": ["ms@2.1.3", "", { "size": ${digits} }, "sha512-aaaa"],\n`,
+            });
+          const second = yield* lockRepo(inPackage("9007199254740992"));
+          yield* expectLockChanges(second, [inPackage("9007199254740993")], allTested);
+        }),
+      timeoutForManyRuns,
+    );
+
+    it.effect(
+      "keys a bun.lock whole when a value is not valid JSON",
+      () =>
+        Effect.gen(function* () {
+          const field = (value: string) => lock({ fields: `  "custom": ${value},\n` });
+          const repo = yield* lockRepo(field("NaN"));
+          yield* expectLockChanges(repo, [field("Infinity")], allTested);
+        }),
+      timeoutForManyRuns,
+    );
+
+    it.effect(
+      "keys a bun.lock whole when a workspaces entry is not an object",
+      () =>
+        Effect.gen(function* () {
+          const workspaces = (value: number) =>
+            `{"lockfileVersion":2,"workspaces":{"":${value}},"packages":{${baseline}}}`;
+          const repo = yield* lockRepo(workspaces(1));
+          yield* expectLockChanges(repo, [workspaces(2)], allTested);
         }),
       timeoutForManyRuns,
     );
