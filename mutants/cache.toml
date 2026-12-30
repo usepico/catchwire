@@ -393,13 +393,6 @@ replace = "return value;"
 catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a number would not survive being written back" }
 
 [[mutant]]
-id = "the cache key holds a bun.lock whole when a comment hides a duplicate key"
-file = "packages/catchwire/src/bun-lock.ts"
-find = "return JSON.stringify(value) === compact ? value : undefined;"
-replace = "return value;"
-catcher = { test = "packages/catchwire/src/bun-lock-cache.test.ts", title = "keys a bun.lock whole when a comment hides a duplicate key from a key count" }
-
-[[mutant]]
 id = "the cache key reads a bun.lock with the trailing commas Bun writes"
 file = "packages/catchwire/src/bun-lock.ts"
 find = '(match) => (match === "," ? "" : match)'
