@@ -8,6 +8,7 @@ import {
   addCaught,
   lines,
   mulCaught,
+  mutant,
   nothing,
   selectedSummary,
   subCaught,
@@ -36,6 +37,54 @@ const idsOf = Schema.decodeUnknownSync(
     Schema.Struct({ kind: Schema.String, id: Schema.optionalKey(Schema.String) }),
   ),
 );
+
+const idOf = (name: string, n: number) => `${name} ${n === 0 ? "first" : "second"} rule holds`;
+
+const named = (name: string, n: number, file: string, test: string, find: string) =>
+  mutant(idOf(name, n), { file, test, find, replace: find.replace(/[+*-]/, "%") });
+
+const catalogs = {
+  "mutants/math.toml": `select = ["src/**"]\n\n${[
+    named("add", 0, "src/add.ts", "src/add.test.ts", "a + b;"),
+    named("sub", 0, "src/sub.ts", "src/sub.test.ts", "a - b;"),
+    named("add", 1, "src/add.ts", "src/add.test.ts", "a + b + 1"),
+  ].join("\n")}`,
+  "mutants/other.toml": `select = ["lib/**"]\n\n${[
+    named("mul", 0, "lib/mul.ts", "checks/mul.txt", "a * b;"),
+    named("sub", 1, "src/sub.ts", "src/sub.test.ts", "a - b - 1"),
+    named("mul", 1, "lib/mul.ts", "checks/mul.txt", "a * b * 1"),
+  ].join("\n")}`,
+};
+
+const sixFiles = {
+  "src/add.ts": "export const add = (a, b) => a + b;\nexport const addTwo = (a, b) => a + b + 1;\n",
+  "src/sub.ts": "export const sub = (a, b) => a - b;\nexport const subTwo = (a, b) => a - b - 1;\n",
+  "lib/mul.ts": "export const mul = (a, b) => a * b;\nexport const mulTwo = (a, b) => a * b * 1;\n",
+  "src/add.test.ts": "src/add.ts contains a + b;\nsrc/add.ts contains a + b + 1\n",
+  "src/sub.test.ts": "src/sub.ts contains a - b;\nsrc/sub.ts contains a - b - 1\n",
+  "checks/mul.txt": "lib/mul.ts contains a * b;\nlib/mul.ts contains a * b * 1\n",
+  ...catalogs,
+};
+
+const touchedSix = {
+  "src/add.ts": `${sixFiles["src/add.ts"]}// touched\n`,
+  "src/sub.ts": `${sixFiles["src/sub.ts"]}// touched\n`,
+  "lib/mul.ts": `${sixFiles["lib/mul.ts"]}// touched\n`,
+};
+
+const sixRepo = () => cacheRepo(sixFiles, touchedSix);
+
+const mutantIds = (stdout: string) =>
+  stdout
+    .trim()
+    .split("\n")
+    .map((line) => idsOf(line))
+    .filter(({ kind }) => kind === "mutant")
+    .map(({ id }) => id as string)
+    .sort();
+
+const idsRun = (repo: Effect.Success<ReturnType<typeof sixRepo>>, flags: ReadonlyArray<string>) =>
+  Effect.map(repo.changed(["--json", "--jobs", "1", ...flags]), ({ stdout }) => mutantIds(stdout));
 
 describe("catchwire changed --shard", () => {
   it.layer(BunServices.layer)((it) => {
@@ -123,6 +172,50 @@ describe("catchwire changed --shard", () => {
             ),
             stderr: "",
           });
+        }),
+      timeout,
+    );
+
+    it.effect(
+      "deals whole catchers, even when the catalog separates a catcher's mutants",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* sixRepo();
+          const ids = (...parts: ReadonlyArray<[string, number]>) =>
+            parts.map(([name, n]) => idOf(name, n)).sort();
+          const first = ids(["add", 0], ["add", 1], ["mul", 0], ["mul", 1]);
+          const second = ids(["sub", 0], ["sub", 1]);
+          expect(yield* idsRun(repo, ["--direct", "--force"])).toStrictEqual(
+            [...first, ...second].sort(),
+          );
+          expect(yield* idsRun(repo, ["--direct", "--force", "--shard", "1/2"])).toStrictEqual(
+            first,
+          );
+          expect(yield* idsRun(repo, ["--direct", "--force", "--shard", "2/2"])).toStrictEqual(
+            second,
+          );
+        }),
+      timeout,
+    );
+
+    it.effect(
+      "replays the cached part and tests the rest, each shard over its own catchers",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* sixRepo();
+          const first = yield* repo.changed(["--direct", "--shard", "1/3"]);
+          expect(first.code).toBe(0);
+          expect(first.stdout).toContain(`shard 1/3 holds 2 of 6 mutants`);
+          expect((yield* repo.entries).length).toBe(2);
+          const second = yield* repo.changed(["--direct", "--shard", "2/2"]);
+          expect(second.code).toBe(0);
+          expect(second.stdout).toContain(summary(2, 0, "2 caught"));
+          expect(second.stdout).not.toContain("from the cache\n");
+          const third = yield* repo.changed(["--direct", "--shard", "1/2"]);
+          expect(third.code).toBe(0);
+          const shown = third.stdout.split("\n");
+          expect(shown.filter((line) => line.endsWith(", from the cache"))).toHaveLength(2);
+          expect(shown).toContain(summary(2, 2, "4 caught"));
         }),
       timeout,
     );

@@ -417,8 +417,9 @@ every `check` rule to the working tree, and a problem prints and exits as in `ch
 catalog never passes as nothing to check. Then it prints the source files that have no such
 mutant, a summary, and runs the added, changed and selected mutants exactly as
 [`catchwire run`](#catchwire-run) does, with the same copies, harnesses, verdict lines and run
-summary; it takes `run`'s `--jobs`, `--json` and `--shard` (see [`changed --shard`](#changed---shard)), and `--direct` narrows the selection and reuses the
-caught verdicts of earlier runs (see [The cache of `changed --direct`](#the-cache-of-changed---direct)). The command is in
+summary; it takes `run`'s `--jobs`, `--json` and `--shard` (see
+[`changed --shard`](#changed---shard)), and `--direct` narrows the selection and reuses the caught
+verdicts of earlier runs (see [The cache of `changed --direct`](#the-cache-of-changed---direct)). The command is in
 [`changed-command.ts`](../packages/catchwire/src/changed-command.ts), the rules are pure functions
 in [`changed-rules.ts`](../packages/catchwire/src/changed-rules.ts) and
 [`path-selection.ts`](../packages/catchwire/src/path-selection.ts), and the git reads are in
@@ -491,12 +492,12 @@ $ echo $?
   counts once, as added or changed. The summary counts both, `1 mutant added or changed, 20
   selected by changed files`, and the run takes their union in catalog order.
 
-| Exit code | Meaning                                                                                                                                                              |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every source file that gained code has an added or changed mutant, and every added, changed and selected mutant is caught; or there is nothing to check              |
-| 1         | `check` finds a problem, a source file that gained code has no added or changed mutant, or the run of the added, changed and selected mutants exits 1 as `run` would |
-| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run`                             |
-| 130       | the run was interrupted                                                                                                                                              |
+| Exit code | Meaning                                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every source file that gained code has an added or changed mutant, and every added, changed and selected mutant is caught, or the shard holds no mutant; or there is nothing to check |
+| 1         | `check` finds a problem, a source file that gained code has no added or changed mutant, or the run of the added, changed and selected mutants exits 1 as `run` would                  |
+| 2         | a `catchwire.toml` problem as in `check`, a git command that fails (such as a base git cannot find), or an exit 2 of the run as in `run`                                              |
+| 130       | the run was interrupted                                                                                                                                                               |
 
 When no source file gained code, no mutant was added or changed and no changed path selects a
 mutant, `changed` prints `no source file gained code since <base>, no mutant was added or changed,
@@ -530,9 +531,10 @@ $ catchwire changed --shard 1/2 origin/main
   the uncommitted-changes note, with `; shard <index>/<count> holds <part> of <all> mutants`, where
   `<all>` is the added or changed mutants plus the selected ones. Without it, `6 selected` followed
   by `2 mutants tested` would read like lost mutants. The last line is the run summary of the
-  shard's mutants, as in `catchwire run --shard`. A shard that holds no mutant while others do prints the summary line and
-  then `0 mutants tested in Xs`, with `, 0 from the cache` under `--direct`, and exits 0. When the
-  change selects no mutant at all, the nothing-to-check line stays as it is and exits 0.
+  shard's mutants, as in `catchwire run --shard`. A shard that holds no mutant while others do
+  prints the summary line and then `0 mutants tested in Xs`, with `, 0 from the cache` under
+  `--direct`, and exits 0. When the change selects no mutant at all, the nothing-to-check line stays
+  as it is and exits 0.
 - `--json` adds no key. The `changed` and `selected` of the summary object describe the whole
   change, and `mutants` counts the shard's, so a reader can check that the shards add up.
 - All shards must run on the same tree: the same commits, the same base, the same flags other than
