@@ -14,9 +14,17 @@ import { printJson } from "./json-report.ts";
 import { pathSelected } from "./path-selection.ts";
 import { checkRepo, ProblemsFound } from "./repo-check.ts";
 import { configFile, repoConfig } from "./repo-config.ts";
-import { jobsFlag, jsonFlag, reporterOf, runMutants } from "./run-command.ts";
+import { catcherKey } from "./mutant-run.ts";
+import {
+  assignedIn,
+  jobsFlag,
+  jsonFlag,
+  reporterOf,
+  runMutants,
+  shardFlag,
+} from "./run-command.ts";
 import { RunFailed } from "./run-workers.ts";
-import { plannedMutants, UsageError } from "./selection.ts";
+import { plannedMutants, type Shard, shardOf, UsageError } from "./selection.ts";
 import { hasUncommittedChanges } from "./working-tree.ts";
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -34,10 +42,17 @@ interface Counts {
   readonly selected: number;
 }
 
-const changedSummary = (base: string, counts: Counts, dirty: boolean): string =>
+const shardNote = (shard: Option.Option<Shard>, held: number, total: number): string =>
+  Option.match(shard, {
+    onNone: () => "",
+    onSome: ({ index, count: parts }) =>
+      `; shard ${index}/${parts} holds ${held} of ${count(total, "mutant")}`,
+  });
+
+const changedSummary = (base: string, counts: Counts, note: string, dirty: boolean): string =>
   counts.gained === 0 && counts.changed === 0 && counts.selected === 0
     ? `no source file gained code since ${base}, no mutant was added or changed, and no changed file selects a mutant, so there is nothing to check${dirtyNote(dirty)}`
-    : `${count(counts.gained, "source file")} gained code since ${base}${counts.unmutated === 0 ? "" : `, ${counts.unmutated} with no added or changed mutant`}; ${count(counts.changed, "mutant")} added or changed, ${counts.selected} selected by changed files${dirtyNote(dirty)}`;
+    : `${count(counts.gained, "source file")} gained code since ${base}${counts.unmutated === 0 ? "" : `, ${counts.unmutated} with no added or changed mutant`}; ${count(counts.changed, "mutant")} added or changed, ${counts.selected} selected by changed files${note}${dirtyNote(dirty)}`;
 
 const changed = (options: {
   readonly base: string;
@@ -45,6 +60,7 @@ const changed = (options: {
   readonly json: boolean;
   readonly direct: boolean;
   readonly force: boolean;
+  readonly shard: Option.Option<Shard>;
 }) =>
   Effect.gen(function* () {
     const { base, jobs, json, direct, force } = options;
@@ -92,24 +108,34 @@ const changed = (options: {
       changed: counts,
       ...(direct ? { cache: true } : {}),
     });
+    const keys = new Set([...addedKeys, ...selected.map(plannedKey)]);
+    const all = assignedIn(
+      config,
+      plannedMutants(head).filter((planned) => keys.has(plannedKey(planned))),
+    );
+    const chosen = Option.match(options.shard, {
+      onNone: () => all,
+      onSome: (shard) => shardOf(all, catcherKey, shard),
+    });
+    const chosenKeys = new Set(chosen.map(plannedKey));
     if (json)
       for (const path of missing) yield* printJson({ catchwire: 1, kind: "unmutated", file: path });
     else {
       for (const path of missing) yield* Console.log(uncoveredLine(path));
-      yield* Console.log(changedSummary(base, counts, dirty));
+      yield* Console.log(
+        changedSummary(base, counts, shardNote(options.shard, chosen.length, all.length), dirty),
+      );
     }
-    const keys = new Set([...addedKeys, ...selected.map(plannedKey)]);
-    const chosen = plannedMutants(head).filter((planned) => keys.has(plannedKey(planned)));
     if (chosen.length > 0 && direct)
       yield* runWithCache(config, lineOf, chosen, { jobs, reporter, force });
     else if (chosen.length > 0)
       yield* runMutants(config, lineOf, {
-        selects: (planned) => keys.has(plannedKey(planned)),
+        selects: (planned) => chosenKeys.has(plannedKey(planned)),
         shard: Option.none(),
         jobs,
         reporter,
       });
-    else if (json) yield* reporter.finished([], []);
+    else if (json || all.length > 0) yield* reporter.finished([], []);
     if (missing.length > 0) return yield* new RunFailed();
   });
 
@@ -127,6 +153,7 @@ export const changedCommand = Command.make(
       ),
       Flag.withDefault(false),
     ),
+    shard: shardFlag,
     force: Flag.Boolean("force").pipe(
       Flag.withDescription(
         "With --direct, run every selected mutant even when the cache holds its caught verdict, and store the new verdicts.",
