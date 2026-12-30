@@ -121,6 +121,17 @@ export const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDefault(false),
 );
 
+export const shardFlag = Flag.String("shard").pipe(
+  Flag.withDescription(
+    "Run shard <index>/<count> of the mutants, such as 1/4: catchwire groups the mutants by catcher and deals the groups round-robin.",
+  ),
+  Flag.filterMap(
+    (text) => Option.fromUndefinedOr(parseShard(text)),
+    () => "<index>/<count> with 1 <= index <= count, such as 1/3",
+  ),
+  Flag.optional,
+);
+
 const run = (options: {
   readonly paths: ReadonlyArray<string>;
   readonly shard: Option.Option<Shard>;
@@ -152,16 +163,7 @@ export const runCommand = Command.make(
       Argument.withDescription("Run only the mutants of the catalogs under these paths."),
       Argument.variadic(),
     ),
-    shard: Flag.String("shard").pipe(
-      Flag.withDescription(
-        "Run shard <index>/<count> of the mutants, such as 1/4: catchwire groups the mutants by catcher and deals the groups round-robin.",
-      ),
-      Flag.filterMap(
-        (text) => Option.fromUndefinedOr(parseShard(text)),
-        () => "<index>/<count> with 1 <= index <= count, such as 1/3",
-      ),
-      Flag.optional,
-    ),
+    shard: shardFlag,
     jobs: jobsFlag,
     json: jsonFlag,
   },
