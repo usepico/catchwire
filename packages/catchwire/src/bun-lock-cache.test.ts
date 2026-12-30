@@ -151,10 +151,11 @@ describe("catchwire changed --direct keys bun.lock without its workspace entries
       "keys a bun.lock whole when a comment hides a duplicate key from a key count",
       () =>
         Effect.gen(function* () {
+          const only = (version: string) => external("ms", version, "aaaa");
           const twice = (first: string) =>
-            `{/* " */"lockfileVersion":2,"configVersion":/* " */1,\n  "workspaces": {"": {"name": "acme"}},\n  "packages": {\n${first}  },\n  "packages": {\n${baseline}  },\n}\n`;
-          const repo = yield* lockRepo(twice(baseline));
-          yield* expectLockChanges(repo, [twice(external("ms", "2.1.4", "aaaa"))], allTested);
+            `{/* " */"lockfileVersion":2,"configVersion":/* " */1,\n  "workspaces": {"": {"name": "acme"}},\n  "packages": {\n${first}  },\n  "packages": {\n${only("2.1.3")}  },\n}\n`;
+          const repo = yield* lockRepo(twice(only("2.1.3")));
+          yield* expectLockChanges(repo, [twice(only("2.1.4"))], allTested);
         }),
       timeoutForManyRuns,
     );
