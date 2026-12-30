@@ -623,12 +623,13 @@ is not a workspace, even one of an unknown shape. A version, an integrity hash, 
 external package, a nested key such as `"@acme/x/effect"`, `overrides`, `patchedDependencies` and
 `catalog` still miss. The digest carries a marker, so it never equals the digest of a whole file.
 
-When unsure, the key misses: `bun.lock` enters whole when it does not parse, has a `lockfileVersion`
-other than 1 or 2, when it has no `workspaces` object or one with a value that is not an object, and when it is
-not exactly what writing its parsed value back gives, apart from whitespace and trailing commas.
-The last check covers a comment, an unquoted or single-quoted key, `NaN`, a number that loses
-precision, a reordered numeric key and a key twice, which Bun reads as the first and `JSON.parse`
-as the last. Bun writes none of these, so a file with one is unusual and costs a miss.
+When unsure, the key misses. `bun.lock` enters whole when it does not parse, when its
+`lockfileVersion` is other than 1 or 2, when it has no `workspaces` object, when a value in
+`workspaces` is not an object, and when it is not exactly what writing its parsed value back gives,
+apart from whitespace, trailing commas and a leading byte order mark. The last check covers a
+comment, an unquoted or single-quoted key, `NaN`, a number that loses precision, a reordered
+numeric key and a key twice, which Bun reads as the first and `JSON.parse` as the last. Bun writes
+none of these, so a file with one is unusual and costs a miss.
 
 A copy holds the whole working tree, so a catcher's directory enters the key as the copy sees it:
 files that git ignores count, and every directory enters under its path, empty ones included.
@@ -663,12 +664,11 @@ workspace keeps can no longer resolve it, and the cache still reports its catche
 while they would now fail on the unmutated source. The repo's own test run fails on that catcher,
 and its full `catchwire run` finds it.
 
-In catchwire's own repo the
-harness and the core are source files of the repo, so the catchwire version does not track them.
-Its pull requests run `changed --direct` on a fresh GitHub Actions runner that restores no cache, so
-no stale verdict is there to read, and its daily `catchwire run` covers the mutants that `--direct`
-leaves out. A local run of that command passes `--force`, because the developer's cache may hold
-verdicts from an older core or harness.
+In catchwire's own repo the harness and the core are source files of the repo, so the catchwire
+version does not track them. Its pull requests run `changed --direct` on a fresh GitHub Actions
+runner that restores no cache, so no stale verdict is there to read, and its daily `catchwire run`
+covers the mutants that `--direct` leaves out. A local run of that command passes `--force`, because
+the developer's cache may hold verdicts from an older core or harness.
 
 The cache lives outside the repo, in `$XDG_CACHE_HOME/catchwire`, or `$HOME/.cache/catchwire` when
 `XDG_CACHE_HOME` is unset, empty or relative, as the XDG Base Directory specification says. A run
