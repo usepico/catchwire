@@ -244,7 +244,7 @@ id = "the vitest preset sends the failure's text as the error"
 file = "packages/harness-command/src/vitest-preset.ts"
 find = '...errorOf(failure) };'
 replace = '};'
-catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`" }
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`: the message and the location of the failed line" }
 
 [[mutant]]
 id = "the nextest preset sends the panic as the error"
@@ -265,4 +265,4 @@ id = "a harness's reply carries the error of its outcome"
 file = "packages/harness-command/src/serve.ts"
 find = '...outcome, ms'
 replace = '...outcome, error: "", ms'
-catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`" }
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`: the message and the location of the failed line" }

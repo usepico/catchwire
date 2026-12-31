@@ -316,16 +316,8 @@ A run goes in this order:
    src/add.test.ts: "adds two numbers": fails on the unmutated source (assertion)
      AssertionError: expected 2 to be 3 // Object.is equality
 
-     ❯ src/add.test.ts:6:17
+      ❯ src/add.test.ts:6:17
    1 catcher fails on the unmutated source, so catchwire applied no mutant
-   ```
-
-   A diagnostic catcher prints its test alone, then the first diagnostic the harness reported,
-   wherever it landed:
-
-   ```text
-   src: fails on the unmutated source (diagnostic)
-     lib/count.ts:1: error TS2322: Type 'string' is not assignable to type 'number'.
    ```
 
    The indented lines are the test's own error, as the harness sent it in `error` (see
@@ -334,6 +326,14 @@ A run goes in this order:
    `[... <n> lines omitted ...]`, and its last 19, so the message at the start and the location at
    the end both stay. A catcher whose failed reply has no error text prints its line alone. The
    error of a mutant that is caught is not shown and not stored in the cache.
+
+   A diagnostic catcher prints its test alone, then the first diagnostic the harness reported,
+   wherever it landed:
+
+   ```text
+   src: fails on the unmutated source (diagnostic)
+     lib/count.ts:1: error TS2322: Type 'string' is not assignable to type 'number'.
+   ```
 
    Catchers that differ only in `lines` send the same request, so they share one baseline run.
    A catcher that runs no test, or whose harness breaks, gives its mutants that verdict without

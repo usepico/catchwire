@@ -64,6 +64,27 @@ describe("catchwire run: the error of a catcher that fails on the unmutated sour
       }),
     );
 
+    it.effect("removes colon-parameter colour codes and terminated hyperlinks", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(
+          failingWith(
+            "\u001b[38:2::255:0:0mred\u001b[0m \u001b]8;;https://example.com\u0007visible\u001b]8;;\u0007 \u001b]8;;https://example.com\u001b\\also\u001b]8;;\u001b\\",
+          ),
+        );
+        expect(result.stdout).not.toContain("\u001b");
+        expect(result.stdout).not.toContain("\u0007");
+        expect(result.stdout).toContain("\n  red visible also\n");
+      }),
+    );
+
+    it.effect("keeps the trailing space of a line", () =>
+      Effect.gen(function* () {
+        const result = yield* runIn(failingWith("a\n+ b \nc"), ["--json"]);
+        const [baseline] = objectsOf(result.stdout);
+        expect(baseline).toMatchObject({ output: ["a", "+ b ", "c"] });
+      }),
+    );
+
     it.effect("shows 40 lines of a longer error, the first 20, a mark and the last 19", () =>
       Effect.gen(function* () {
         const lines = Array.from({ length: 200 }, (_, index) => `line ${index + 1}`);

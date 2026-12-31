@@ -75,7 +75,7 @@ describe("catchwire-command vitest", () => {
     );
 
     it.effect(
-      "sends the failure's text as `error`: the message of the failed line",
+      "sends the failure's text as `error`: the message and the location of the failed line",
       () =>
         Effect.gen(function* () {
           const root = yield* vitestRepo({ "src/math.test.ts": tests });
@@ -83,6 +83,7 @@ describe("catchwire-command vitest", () => {
           const [compares, throws, passes] = result.replies as ReadonlyArray<{ error?: string }>;
           expect(compares?.error).toContain("expected 1 to be 2");
           expect(throws?.error).toContain("Error: boom");
+          expect(throws?.error).toContain("src/math.test.ts:6:9");
           expect(passes).not.toHaveProperty("error");
         }),
       timeoutForVitestRuns,

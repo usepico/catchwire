@@ -118,9 +118,23 @@ catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes 
 [[mutant]]
 id = "an error text loses its ANSI colour sequences"
 file = "packages/catchwire/src/error-lines.ts"
-find = '.replace(colourAndCursor, "")'
+find = '.replace(ansiSequence, "")'
 replace = ''
 catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes ANSI escape sequences and any other escape character" }
+
+[[mutant]]
+id = "an error text keeps the hyperlink targets of its terminal links"
+file = "packages/catchwire/src/error-lines.ts"
+find = '|${escape}\\][^${bell}${escape}]*(?:${bell}|${escape}\\\\)'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes colon-parameter colour codes and terminated hyperlinks" }
+
+[[mutant]]
+id = "an error line loses its trailing space"
+file = "packages/catchwire/src/error-lines.ts"
+find = 'const lines = text.split(/\r?\n/u);'
+replace = 'const lines = text.split(/\r?\n/u).map((line) => line.trimEnd());'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "keeps the trailing space of a line" }
 
 [[mutant]]
 id = "an error of more than 40 lines keeps its first 20 lines"
@@ -139,7 +153,7 @@ catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "shows an
 [[mutant]]
 id = "a harness with no error text adds no lines to the baseline line"
 file = "packages/catchwire/src/error-lines.ts"
-find = 'if (text === "") return [];'
+find = 'if (text.trim() === "") return [];'
 replace = ''
 catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints nothing extra when the harness sends no error text" }
 
