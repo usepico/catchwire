@@ -75,6 +75,38 @@ describe("catchwire-command vitest", () => {
     );
 
     it.effect(
+      "sends the failure's text as `error`: the message and the location of the failed line",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({ "src/math.test.ts": tests });
+          const result = yield* ask(root, ["compares", "throws", "adds two numbers"]);
+          const [compares, throws, passes] = result.replies as ReadonlyArray<{ error?: string }>;
+          expect(compares?.error).toContain("expected 1 to be 2");
+          expect(throws?.error).toContain("Error: boom");
+          expect(throws?.error).toContain("src/math.test.ts:6:9");
+          expect(passes).not.toHaveProperty("error");
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
+      "falls back to the failure's message when the report has no stack trace",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* vitestRepo({
+            "src/math.test.ts": tests,
+            "vitest.config.ts": `export default { test: { reporters: [["junit", { stackTrace: false }]] } };\n`,
+          });
+          const result = yield* ask(root, ["compares"]);
+          expect(result.replies).toMatchObject([
+            { status: "failed", error: expect.stringContaining("expected 1 to be 2") },
+          ]);
+          expect((result.replies[0] as { error: string }).error).not.toContain("❯");
+        }),
+      timeoutForVitestRuns,
+    );
+
+    it.effect(
       "matches the title literally, as a part of the test's full name",
       () =>
         Effect.gen(function* () {

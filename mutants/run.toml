@@ -1,6 +1,8 @@
 select = [
   "packages/catchwire/src/run-*.ts",
   "packages/catchwire/src/mutant-run.ts",
+  "packages/catchwire/src/error-lines.ts",
+  "packages/catchwire/src/json-report.ts",
   "packages/catchwire/src/verdict.ts",
   "packages/catchwire/src/harness-process.ts",
   "packages/catchwire/test/**",
@@ -89,3 +91,96 @@ file = "packages/catchwire/src/run-workers.ts"
 find = 'unsolicited.length > 0 ||'
 replace = 'unsolicited.length < 0 ||'
 catcher = { test = "packages/catchwire/src/run.test.ts", title = "breaks a harness that writes a line no request asked for" }
+
+[[mutant]]
+id = "a baseline failure prints the harness's error lines indented under its line"
+file = "packages/catchwire/src/run-report.ts"
+find = '''
+  ...output.map((line) => (line === "" ? "" : `  ${line}`)),'''
+replace = '''
+  ...[],'''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints the harness's error lines under the baseline line" }
+
+[[mutant]]
+id = "a baseline failure carries the harness's error lines in --json"
+file = "packages/catchwire/src/json-report.ts"
+find = 'output.length === 0 ? {} : { output }'
+replace = '{}'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints the same lines under `output` with --json" }
+
+[[mutant]]
+id = "an error text loses its escape characters"
+file = "packages/catchwire/src/error-lines.ts"
+find = '.replaceAll(escape, "")'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes ANSI escape sequences and any other escape character" }
+
+[[mutant]]
+id = "an error text loses its ANSI colour sequences"
+file = "packages/catchwire/src/error-lines.ts"
+find = '.replace(ansiSequence, "")'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes ANSI escape sequences and any other escape character" }
+
+[[mutant]]
+id = "an error text loses its terminal hyperlinks and keeps their text"
+file = "packages/catchwire/src/error-lines.ts"
+find = '|${escape}\\][^${bell}${escape}]*(?:${bell}|${escape}\\\\)'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes colon-parameter colour codes, terminated hyperlinks and character set selections" }
+
+[[mutant]]
+id = "an error text loses the character set selections of a terminal reset"
+file = "packages/catchwire/src/error-lines.ts"
+find = '|${escape}[()][0-~]'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes colon-parameter colour codes, terminated hyperlinks and character set selections" }
+
+[[mutant]]
+id = "an error line keeps its trailing space"
+file = "packages/catchwire/src/error-lines.ts"
+find = 'const lines = text.split(/\r?\n/u);'
+replace = 'const lines = text.split(/\r?\n/u).map((line) => line.trimEnd());'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "keeps the trailing space of a line" }
+
+[[mutant]]
+id = "an error of more than 40 lines keeps its first 20 lines"
+file = "packages/catchwire/src/error-lines.ts"
+find = 'const headLines = 20;'
+replace = 'const headLines = 19;'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "shows 40 lines of a longer error, the first 20, a mark and the last 19" }
+
+[[mutant]]
+id = "an error of 40 lines is shown whole"
+file = "packages/catchwire/src/error-lines.ts"
+find = 'lines.length <= shownLines'
+replace = 'lines.length < shownLines'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "shows an error of exactly 40 lines whole" }
+
+[[mutant]]
+id = "a harness with no error text adds no lines to the baseline line"
+file = "packages/catchwire/src/error-lines.ts"
+find = 'if (text.trim() === "") return [];'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints nothing extra when the harness sends no error text" }
+
+[[mutant]]
+id = "a failed reply's error reaches the baseline"
+file = "packages/protocol/src/protocol.ts"
+find = '    error: Schema.optionalKey(Schema.String),'
+replace = ''
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints the harness's error lines under the baseline line" }
+
+[[mutant]]
+id = "a baseline reads the error lines from the harness's reply"
+file = "packages/catchwire/src/mutant-run.ts"
+find = 'output: errorLines(reply.error),'
+replace = 'output: [],'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints the harness's error lines under the baseline line" }
+
+[[mutant]]
+id = "a failing baseline hands its error lines to the report"
+file = "packages/catchwire/src/run-workers.ts"
+find = 'output: baseline.output,'
+replace = 'output: [],'
+catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "prints the harness's error lines under the baseline line" }

@@ -2,6 +2,7 @@ import type { Diagnostic, FailureReason } from "@usepico/catchwire-protocol";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { errorLines } from "./error-lines.ts";
 import { diagnosticsOf } from "./diagnostic-catcher.ts";
 import { type MutatedFile, mutatedFiles } from "./edit-plan.ts";
 import type { Files } from "./files.ts";
@@ -41,6 +42,7 @@ export type Baseline =
       readonly kind: "failed";
       readonly reason: FailureReason;
       readonly diagnostic: Diagnostic | undefined;
+      readonly output: ReadonlyArray<string>;
     }
   | Extract<Verdict, { readonly kind: "empty" | "broken" }>;
 
@@ -54,7 +56,12 @@ const baselineOf = (result: RunResult): Baseline => {
   const { reply } = result;
   switch (reply.status) {
     case "failed":
-      return { kind: "failed", reason: reply.reason, diagnostic: diagnosticsOf(reply)[0] };
+      return {
+        kind: "failed",
+        reason: reply.reason,
+        diagnostic: diagnosticsOf(reply)[0],
+        output: errorLines(reply.error),
+      };
     case "passed":
       return { kind: "passed" };
     case "skipped":

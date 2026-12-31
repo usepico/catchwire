@@ -89,6 +89,22 @@ const ask = (
 describe("catchwire-command nextest", () => {
   it.layer(BunServices.layer)((it) => {
     it.effect(
+      "sends the panic message and its location as `error`",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* exampleRepo(crate);
+          const result = yield* ask(root, ["panics", "compares", "sleeps"]);
+          const [panics, compares, sleeps] = result.replies as ReadonlyArray<{ error?: string }>;
+          expect(panics?.error).toContain("src/lib.rs:21:9");
+          expect(panics?.error).toContain("boom");
+          expect(compares?.error).toContain("src/lib.rs:");
+          expect(compares?.error).toContain("assertion");
+          expect(sleeps).toMatchObject({ reason: "timeout" });
+        }),
+      timeoutForCargoRuns,
+    );
+
+    it.effect(
       "shakes hands, then reports what each requested test did, read from the JUnit report",
       () =>
         Effect.gen(function* () {

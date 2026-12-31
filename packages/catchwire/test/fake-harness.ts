@@ -97,6 +97,8 @@ const handle = (line) => {
   }
   if (title === "absent") return reply("not-found");
   if (title === "skipped") return reply("skipped");
+  const failing = /^(mutated )?fails with (.*)$/s.exec(title);
+  if (failing && (mutated || !failing[1])) return reply("failed", { reason: "thrown", error: JSON.parse(failing[2]) });
   const contains = /^(\\S+) contains (.+)$/s.exec(title);
   if (contains) {
     const holds = readFileSync(contains[1], "utf8").includes(contains[2]);

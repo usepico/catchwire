@@ -4,6 +4,11 @@ export interface Failure {
   readonly text: string;
 }
 
+export const errorOf = ({ text, message }: Failure): { readonly error?: string } => {
+  const error = text.trim() === "" ? message.trim() : text.trim();
+  return error === "" ? {} : { error };
+};
+
 export interface TestCase {
   readonly classname: string;
   readonly name: string;

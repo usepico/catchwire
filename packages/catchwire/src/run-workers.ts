@@ -66,7 +66,12 @@ export const runOnWorkers = (
         for (const { entry, baseline } of ran) {
           baselines.set(catcherKey(entry), baseline);
           if (baseline.kind === "failed")
-            failures.push({ entry, reason: baseline.reason, diagnostic: baseline.diagnostic });
+            failures.push({
+              entry,
+              reason: baseline.reason,
+              diagnostic: baseline.diagnostic,
+              output: baseline.output,
+            });
         }
         if (failures.length > 0) {
           yield* reporter.baselineFailures(failures);

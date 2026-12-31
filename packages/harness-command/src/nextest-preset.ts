@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { type Failure, testCases } from "./junit-report.ts";
+import { errorOf, type Failure, testCases } from "./junit-report.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
 import { outputTail, runTestCommand } from "./test-command.ts";
 
@@ -53,7 +53,8 @@ const owningPackage = (test: string) =>
 const outcomeOf = (xml: string, code: number, output: string): Outcome | CannotRun => {
   const cases = testCases(xml);
   const failure = cases.find(({ failure }) => failure !== undefined)?.failure;
-  if (failure !== undefined) return { status: "failed", reason: reasonOf(failure) };
+  if (failure !== undefined)
+    return { status: "failed", reason: reasonOf(failure), ...errorOf(failure) };
   if (code !== 0)
     return new CannotRun({
       message: `nextest exited with code ${code} and no failed test: ${outputTail(output)}`,

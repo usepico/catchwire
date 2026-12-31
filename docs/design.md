@@ -314,8 +314,18 @@ A run goes in this order:
 
    ```text
    src/add.test.ts: "adds two numbers": fails on the unmutated source (assertion)
+     AssertionError: expected 2 to be 3 // Object.is equality
+
+      ❯ src/add.test.ts:6:17
    1 catcher fails on the unmutated source, so catchwire applied no mutant
    ```
+
+   The indented lines are the test's own error, as the harness sent it in `error` (see
+   [Harness protocol](#harness-protocol)). The core removes ANSI escape sequences and any other
+   escape character, and shows at most 40 lines. A longer error shows its first 20 lines, the line
+   `[... <n> lines omitted ...]`, and its last 19, so the message at the start and the location at
+   the end both stay. A catcher whose failed reply has no error text prints its line alone. The
+   error of a mutant that is caught is not shown and not stored in the cache.
 
    A diagnostic catcher prints its test alone, then the first diagnostic the harness reported,
    wherever it landed:
@@ -863,10 +873,17 @@ harness → core  {"id": 7, "status": "failed", "reason": "assertion", "ms": 412
 - A `failed` reply may carry `diagnostics`, each `{"file": "src/kind.ts", "line": 7, "message":
   "error TS2678: ..."}`: `file` relative to the harness's working directory, `line` counted from 1.
   A core that predates the field ignores it, and a harness that never sends it still works.
+- A `failed` reply may carry `error`, a string: the test's own error as its framework prints it,
+  with the message and the source location, lines separated by `\n`. The core shows it only for a
+  catcher that fails on the unmutated source, cleaned and cut to 40 lines (see
+  [`catchwire run`](#catchwire-run)). A core that predates the field ignores it, and a harness that
+  never sends it still works. The `vitest` and `nextest` presets send the body of the JUnit
+  `<failure>`, trimmed, or its `message` when the body is empty, and leave `error` out when both
+  are empty. The `tsc` preset sends `diagnostics` only.
 - Both sides ignore fields they do not know; a change of meaning bumps the version.
-- The protocol has no error message. A harness that cannot run a request writes why to stderr and
-  exits. The core captures the harness's stderr, shows its last 20 lines only under a broken
-  verdict, and starts a fresh harness for the next run.
+- `error` is for a request that ran and whose test failed. A harness that cannot run a request has
+  no field to say why: it writes why to stderr and exits. The core captures the harness's stderr,
+  shows its last 20 lines only under a broken verdict, and starts a fresh harness for the next run.
 - The core starts each harness in its own process group. When a reply is late, or the run is
   interrupted, it sends SIGTERM to the whole group and SIGKILL one second later. A reply that is
   not a reply, or one to another `id`, breaks the harness the same way. At the end of a run the
@@ -1111,7 +1128,7 @@ object wrapped onto two or three lines here:
 | `kind`      | When                                                                                                       | Keys                                                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mutant`    | one per selected mutant, in catalog order                                                                  | `catalog`, `line`, `id`, `file`, `catcher`, `outcome`, `reason`, `detail`, `output`, `ms`, `cached`                                                                                                       |
-| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`                                                                                                                                                                         |
+| `baseline`  | a catcher that fails on the unmutated source, in the order the text lines take; no `mutant` object follows | `catcher`, `reason`, `diagnostic`, `output`                                                                                                                                                               |
 | `problem`   | a `check` problem, or the lines a harness wrote after its last reply                                       | `file`, `line`, `id`, `harness`, `message`                                                                                                                                                                |
 | `unmutated` | `changed` only: a source file that gained code and has no added or changed mutant                          | `file`                                                                                                                                                                                                    |
 | `summary`   | always the last line of a run that exits 0 or 1                                                            | `mutants`, `caught`, `survived`, `empty`, `broken`, `failing`, `problems`, `ms`, `jobs`, `uncommitted`; `changed` adds `gained`, `unmutated`, `changed`, `selected`, and `changed --direct` adds `cached` |
@@ -1129,7 +1146,9 @@ object wrapped onto two or three lines here:
 - `ms` of a mutant is how long its own run took, from writing its files to writing them back,
   a harness start included; it is 0 for a mutant whose verdict came from its catcher's baseline.
 - A `baseline` object's `reason` is the failure's reason, and `diagnostic`, when the harness sent
-  one, is the first diagnostic as the protocol carries it: `file`, `line` and `message`.
+  one, is the first diagnostic as the protocol carries it: `file`, `line` and `message`. Its
+  `output` holds the lines the text output indents under the baseline line, cleaned and cut the
+  same way, and is left out when the harness sent no error text.
 - A `problem` from `check` has the `file`, `line`, `id` and `message` its text line shows; a
   harness's extra lines have `harness` and the `message` that follows the harness's name in text.
 - The summary counts the mutants tested, each outcome, the catchers `failing` on the unmutated

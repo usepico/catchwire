@@ -28,6 +28,7 @@ export type Outcome =
       readonly status: "failed";
       readonly reason: FailureReason;
       readonly diagnostics?: ReadonlyArray<Diagnostic>;
+      readonly error?: string;
     }
   | { readonly status: "passed" | "skipped" | "not-found" };
 
