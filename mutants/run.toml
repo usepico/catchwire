@@ -130,7 +130,7 @@ replace = ''
 catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes colon-parameter colour codes, terminated hyperlinks and character set selections" }
 
 [[mutant]]
-id = "an error text keeps the character set selections of a terminal reset"
+id = "an error text loses the character set selections of a terminal reset"
 file = "packages/catchwire/src/error-lines.ts"
 find = '|${escape}[()][0-~]'
 replace = ''
