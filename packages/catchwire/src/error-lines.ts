@@ -1,7 +1,7 @@
 const escape = String.fromCharCode(0x1b);
 const bell = String.fromCharCode(7);
 const ansiSequence = new RegExp(
-  `${escape}\\[[0-?]*[ -/]*[@-~]|${escape}\\][^${bell}${escape}]*(?:${bell}|${escape}\\\\)`,
+  `${escape}\\[[0-?]*[ -/]*[@-~]|${escape}[()][0-~]|${escape}\\][^${bell}${escape}]*(?:${bell}|${escape}\\\\)`,
   "gu",
 );
 

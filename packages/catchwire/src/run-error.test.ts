@@ -64,17 +64,19 @@ describe("catchwire run: the error of a catcher that fails on the unmutated sour
       }),
     );
 
-    it.effect("removes colon-parameter colour codes and terminated hyperlinks", () =>
-      Effect.gen(function* () {
-        const result = yield* runIn(
-          failingWith(
-            "\u001b[38:2::255:0:0mred\u001b[0m \u001b]8;;https://example.com\u0007visible\u001b]8;;\u0007 \u001b]8;;https://example.com\u001b\\also\u001b]8;;\u001b\\",
-          ),
-        );
-        expect(result.stdout).not.toContain("\u001b");
-        expect(result.stdout).not.toContain("\u0007");
-        expect(result.stdout).toContain("\n  red visible also\n");
-      }),
+    it.effect(
+      "removes colon-parameter colour codes, terminated hyperlinks and character set selections",
+      () =>
+        Effect.gen(function* () {
+          const result = yield* runIn(
+            failingWith(
+              "\u001b[38:2::255:0:0mred\u001b[0m \u001b]8;;https://example.com\u0007visible\u001b]8;;\u0007 \u001b]8;;https://example.com\u001b\\also\u001b]8;;\u001b\\ \u001b(B\u001b[mset",
+            ),
+          );
+          expect(result.stdout).not.toContain("\u001b");
+          expect(result.stdout).not.toContain("\u0007");
+          expect(result.stdout).toContain("\n  red visible also set\n");
+        }),
     );
 
     it.effect("keeps the trailing space of a line", () =>
