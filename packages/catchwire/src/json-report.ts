@@ -39,6 +39,7 @@ const BaselineLine = Schema.Struct({
   catcher: JsonCatcher,
   reason: FailureReason,
   diagnostic: Schema.optionalKey(Diagnostic),
+  output: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 const ProblemLine = Schema.Struct({
@@ -160,13 +161,14 @@ export const jsonReporter = ({ started, dirty, jobs, cache, changed }: RunContex
       Effect.andThen(
         Effect.forEach(
           failures,
-          ({ entry, reason, diagnostic }) =>
+          ({ entry, reason, diagnostic, output }) =>
             printJson({
               catchwire: 1,
               kind: "baseline",
               catcher: catcherOf(entry, "without lines"),
               reason,
               ...(diagnostic === undefined ? {} : { diagnostic }),
+              ...(output.length === 0 ? {} : { output }),
             }),
           { discard: true },
         ),

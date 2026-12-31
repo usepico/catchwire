@@ -14,6 +14,7 @@ export interface BaselineFailure {
   readonly entry: Assigned;
   readonly reason: FailureReason;
   readonly diagnostic: Diagnostic | undefined;
+  readonly output: ReadonlyArray<string>;
 }
 
 export interface RunContext {
@@ -66,9 +67,11 @@ const baselineFailureLines = ({
   },
   reason,
   diagnostic,
+  output,
 }: BaselineFailure): ReadonlyArray<string> => [
   `${shownPath(catcher.test)}${"title" in catcher ? `: ${quoted(catcher.title)}` : ""}: fails on the unmutated source (${reason})`,
   ...(diagnostic === undefined ? [] : [`  ${diagnosticText(diagnostic)}`]),
+  ...output.map((line) => (line === "" ? "" : `  ${line}`)),
 ];
 
 const baselineSummary = (failures: number, dirty: boolean): string =>

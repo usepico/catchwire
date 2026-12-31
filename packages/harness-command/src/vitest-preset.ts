@@ -3,7 +3,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { type Failure, type TestCase, testCases } from "./junit-report.ts";
+import { errorOf, type Failure, type TestCase, testCases } from "./junit-report.ts";
 import { CannotRun, type Outcome } from "./serve.ts";
 import { outputTail, runTestCommand } from "./test-command.ts";
 
@@ -54,7 +54,8 @@ export const outcomeOf = (
     loadError === undefined
       ? cases.find(({ failure }) => failure !== undefined)?.failure
       : undefined;
-  if (failure !== undefined) return { status: "failed", reason: reasonOf(failure.type) };
+  if (failure !== undefined)
+    return { status: "failed", reason: reasonOf(failure.type), ...errorOf(failure) };
   // vitest exits 0 when the title matches no test, so only the report tells passed from not run.
   if (loadError !== undefined || (run.code !== 0 && !run.failedElsewhere))
     return new CannotRun({

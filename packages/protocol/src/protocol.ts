@@ -34,6 +34,7 @@ export const RunReply = Schema.Union([
     status: Schema.Literal("failed"),
     reason: FailureReason,
     diagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
+    error: Schema.optionalKey(Schema.String),
     ms: Schema.Finite,
   }),
   Schema.Struct({

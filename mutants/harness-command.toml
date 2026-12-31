@@ -238,3 +238,31 @@ find = '''
       path.resolve("target", "catchwire"),'''
 replace = ''
 catcher = { test = "packages/harness-command/src/nextest-run.test.ts", title = "runs the mutated binary, not the one the working tree built before the run" }
+
+[[mutant]]
+id = "the vitest preset sends the failure's text as the error"
+file = "packages/harness-command/src/vitest-preset.ts"
+find = '...errorOf(failure) };'
+replace = '};'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`" }
+
+[[mutant]]
+id = "the nextest preset sends the panic as the error"
+file = "packages/harness-command/src/nextest-preset.ts"
+find = '...errorOf(failure) };'
+replace = '};'
+catcher = { test = "packages/harness-command/src/nextest-preset.test.ts", title = "sends the panic message and its location as `error`" }
+
+[[mutant]]
+id = "a failure with no body sends its message as the error"
+file = "packages/harness-command/src/junit-report.ts"
+find = 'text.trim() === "" ? message.trim() : text.trim()'
+replace = 'text.trim()'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "falls back to the failure's message when the report has no stack trace" }
+
+[[mutant]]
+id = "a harness's reply carries the error of its outcome"
+file = "packages/harness-command/src/serve.ts"
+find = '...outcome, ms'
+replace = '...outcome, error: "", ms'
+catcher = { test = "packages/harness-command/src/vitest-preset.test.ts", title = "sends the failure's text as `error`" }
