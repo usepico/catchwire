@@ -123,14 +123,14 @@ replace = ''
 catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes ANSI escape sequences and any other escape character" }
 
 [[mutant]]
-id = "an error text keeps the hyperlink targets of its terminal links"
+id = "an error text loses its terminal hyperlinks and keeps their text"
 file = "packages/catchwire/src/error-lines.ts"
 find = '|${escape}\\][^${bell}${escape}]*(?:${bell}|${escape}\\\\)'
 replace = ''
 catcher = { test = "packages/catchwire/src/run-error.test.ts", title = "removes colon-parameter colour codes and terminated hyperlinks" }
 
 [[mutant]]
-id = "an error line loses its trailing space"
+id = "an error line keeps its trailing space"
 file = "packages/catchwire/src/error-lines.ts"
 find = 'const lines = text.split(/\r?\n/u);'
 replace = 'const lines = text.split(/\r?\n/u).map((line) => line.trimEnd());'
